@@ -4,11 +4,7 @@
 - Air Conditioner seawater input for leaks
 
 ## CURRENT ITEMS🔧:
-- Wash the bottom of the boat
-- Investigate vibration at 2000 RPM (approx) port side (side 1); propeller is suspect
-- R4 Shower hatch - reinforce
-- Trouble shoot air conditioner in R3 (maybe mother board)
-- Remove sample door hinges (two types)
++ Trouble shoot air conditioner in R3 (maybe mother board)
 - Discuss visual clean up of repairs of port-bow hull with Mayker
 - Redo green labels for room numbers & compartments
 - Add anti slip (transparent) to black floor inserts

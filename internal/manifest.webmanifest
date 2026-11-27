@@ -1,0 +1,22 @@
+{
+  "name": "Phoenix Internal",
+  "short_name": "Phoenix",
+  "description": "Crew reference pages: routes, crew guide, kitchen, maintenance, how-to.",
+  "id": "/internal/",
+  "start_url": "/internal/",
+  "scope": "/internal/",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "theme_color": "#0066cc",
+  "lang": "en",
+  "icons": [
+    { "src": "/internal/icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/internal/icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/internal/icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    { "name": "Maintenance", "url": "/internal/maintenance/maintenance-eng.html" },
+    { "name": "Routes", "url": "/internal/operations/routes-eng.html" },
+    { "name": "Crew Guide", "url": "/internal/operations/crew-guide-eng.html" }
+  ]
+}
