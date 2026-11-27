@@ -1,0 +1,7 @@
+/* Maintenance app settings. Fill these in once (see SETUP.md). Neither value is a secret. */
+window.MA_CONFIG = {
+  // Google sign-in client ID (Google Cloud → Credentials → OAuth client ID → Web application)
+  clientId: '',
+  // Apps Script web app URL (Deploy → Manage deployments → Web app URL, ends in /exec)
+  scriptUrl: ''
+};
