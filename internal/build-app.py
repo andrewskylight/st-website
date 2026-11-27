@@ -24,6 +24,14 @@ URL_BASE = "/internal/"
 # Folders/files that are not part of the app.
 SKIP_DIRS = {"_md", "__pycache__"}
 SKIP_FILES = {"sw.js", "build-app.py", "compress-images.py", "claude.md", "CLAUDE.md"}
+# Separate installable apps inside internal/ that have their own manifest and
+# service worker. Their files get no app tags and are not cached by sw.js.
+# folder -> names (files or sub-folders) directly inside it that belong to the app
+SEPARATE_APPS = {
+    "maintenance": {"index.html", "app.js", "config.js", "styles.css", "sw.js",
+                    "manifest.webmanifest", "maintenance-eng.html", "maintenance-spa.html",
+                    "icons", "gas", "test"},
+}
 CACHE_EXT = {".html", ".css", ".js", ".png", ".jpg", ".jpeg", ".gif", ".svg",
              ".webp", ".webmanifest", ".json", ".ico"}
 
@@ -41,12 +49,32 @@ HEAD_TAGS = (
 )
 
 
+def is_separate(rel):
+    parts = rel.replace(os.sep, "/").split("/")
+    return len(parts) >= 2 and parts[1] in SEPARATE_APPS.get(parts[0], ())
+
+
+def separate_urls():
+    """(exact paths, folder prefixes) the site-wide service worker must leave alone."""
+    exact, prefixes = [], []
+    for folder, names in sorted(SEPARATE_APPS.items()):
+        exact.append(URL_BASE + folder + "/")
+        for name in sorted(names):
+            if os.path.isdir(os.path.join(ROOT, folder, name)):
+                prefixes.append(URL_BASE + folder + "/" + name + "/")
+            else:
+                exact.append(URL_BASE + folder + "/" + name)
+    return exact, prefixes
+
+
 def app_files():
     out = []
     for dirpath, dirnames, filenames in os.walk(ROOT):
         dirnames[:] = sorted(d for d in dirnames if d not in SKIP_DIRS and not d.startswith("."))
         for name in sorted(filenames):
             if name in SKIP_FILES or os.path.splitext(name)[1].lower() not in CACHE_EXT:
+                continue
+            if is_separate(os.path.relpath(os.path.join(dirpath, name), ROOT)):
                 continue
             out.append(os.path.join(dirpath, name))
     return out
@@ -79,7 +107,9 @@ def build_sw(files):
         template = f.read()
     sw = (template
           .replace("__VERSION__", version)
-          .replace("__PRECACHE__", json.dumps(urls, indent=2, ensure_ascii=False)))
+          .replace("__PRECACHE__", json.dumps(urls, indent=2, ensure_ascii=False))
+          .replace("__SEPARATE_EXACT__", json.dumps(separate_urls()[0]))
+          .replace("__SEPARATE_PREFIXES__", json.dumps(separate_urls()[1])))
     with open(os.path.join(ROOT, "sw.js"), "w", encoding="utf-8", newline="\n") as f:
         f.write(sw)
     return version, len(urls)

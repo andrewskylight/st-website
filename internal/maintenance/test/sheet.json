@@ -1,0 +1,794 @@
+{
+"Current": [
+[
+"Type",
+"System",
+"Component",
+"Loc",
+"Desc-ENG",
+"Date-Add",
+"Date-Comp",
+"Ppl",
+"Parts?",
+"Desc-SPA"
+],
+[
+"Monitor"
+],
+[
+"",
+"Bilge",
+"AirCon",
+"B1",
+"Air Conditioner seawater input for leaks",
+"11/01/26"
+],
+[],
+[
+"Current Items"
+],
+[
+"",
+"Floor",
+"Black Inserts",
+"Galleyway",
+"Add anti slip (transparent) to black floor inserts at entrance"
+],
+[
+"",
+"Storage",
+"Dive Tanks",
+"",
+"Figure out space where to store dive tanks"
+],
+[
+"",
+"Hatch",
+"Window",
+"R2",
+"seal outside; it was only sealed on the inside"
+],
+[
+"",
+"Hatch",
+"Frame",
+"R4",
+"Replace hatch frame (cracked)",
+"11/07/26",
+"",
+"",
+"y"
+],
+[
+"",
+"Inventory",
+"Wetsuits",
+"",
+"How many wet-suits we have and their sizes",
+"11/27/26"
+],
+[],
+[
+"No Tour Day"
+],
+[
+"",
+"Plumbing",
+"Fresh Water Tanks",
+"S1, S2",
+"Reinforce weak points"
+],
+[],
+[
+"Upholstery (Bertha)"
+],
+[
+"",
+"Upholstery",
+"Trampoline",
+"Bow, S2",
+"Receive trampoline from Bertha",
+"",
+"",
+"Bertha"
+],
+[
+"",
+"Upholstery",
+"Trampoline",
+"Bertha",
+"Trampoline is with Bertha for repairs",
+"",
+"",
+"Bertha"
+],
+[],
+[
+"Capture"
+],
+[
+"",
+"Storage",
+"Dive Tanks",
+"",
+"Bring diving tanks back to PHX",
+"",
+"",
+"Dave, Andrew"
+],
+[
+"",
+"Plumbing",
+"Fresh Water Tanks",
+"S1, S2",
+"Bilge alarm"
+],
+[
+"",
+"Upholstery",
+"Trampoline",
+"",
+"Grommets (from ATN)",
+"",
+"",
+"Andrew"
+],
+[
+"",
+"Hull",
+"Engine Compartment",
+"M2",
+"Possible water intrusion (maybe water tanks)"
+],
+[],
+[
+"Ideas"
+],
+[
+"",
+"Plumbing",
+"Fresh Water Tanks",
+"S1, S2",
+"Bilge alarm"
+],
+[],
+[
+"Restock Parts"
+],
+[
+"",
+"Plumbing",
+"",
+"",
+"various 3/4 to 1/2 reducers adapters etc."
+],
+[
+"",
+"Pumbing",
+"Water Heater Tank",
+"",
+"Anode, maybe thermostat"
+],
+[
+"",
+"Kitchen",
+"Gas burner valve",
+"Stove",
+"Find out which type we do need >> order"
+],
+[
+"",
+"Engine",
+"Filters",
+"",
+"Check if we have filters"
+],
+[
+"",
+"Engine",
+"Belts",
+"",
+"Check how many belts we have"
+],
+[
+"",
+"Engine",
+"Impeller",
+"",
+"Check if we have impellers and when did we change them last time"
+]
+],
+"Log": [
+[
+"System",
+"Component",
+"Loc",
+"Desc-ENG",
+"Date-Add",
+"Date-Comp",
+"People",
+"Desc-SPA"
+],
+[
+"AirCon",
+"Motherboard",
+"R3",
+"Replace motherboard",
+"11/7/26",
+"11/24/26",
+"Hector, Reidel"
+],
+[
+"Engine",
+"Alternator Belts",
+"",
+"Confirm new alternator belts are the correct size",
+"",
+"11/6/26",
+"Reidel",
+"Confirmar que las correas nuevas del alternador sean del tamaño correcto"
+],
+[
+"Hatch",
+"Anti-slip",
+"R4",
+"Add anti-slip to main hatch",
+"",
+"11/6/26",
+"Hector, Reidel",
+"Agregar antideslizante a la escotilla principal"
+],
+[
+"Floor",
+"Black Inserts",
+"Galleyway",
+"Redo black floor inserts to minimize movement",
+"",
+"11/5/26",
+"Hector, Reidel",
+"Rehacer los insertos negros del piso para minimizar el movimiento"
+],
+[
+"Interior",
+"Ceiling",
+"Bar area",
+"Close top of the ceiling above bar area (former A/C)",
+"",
+"10/26/26",
+"",
+"Cerrar la parte superior del techo sobre el área del bar (antiguo A/C)"
+],
+[
+"Kitchen",
+"Gas Burner",
+"Stove",
+"Troubleshoot gas burner on the main boat stove",
+"",
+"10/24/26",
+"",
+"Diagnosticar el quemador de gas de la estufa principal del barco"
+],
+[
+"Hatch",
+"Window",
+"R2",
+"Window resealed inside (need parts for outside)",
+"",
+"10/21/26",
+"",
+"Ventana resellada por dentro (faltan piezas para el exterior)"
+],
+[
+"Hatch",
+"Window",
+"R3",
+"Reseal window; it was leaking",
+"",
+"10/19/26",
+"",
+"Resellar la ventana; tenía filtraciones"
+],
+[
+"Engine",
+"Fuel Filters",
+"M1, M2",
+"Install fuel filters",
+"",
+"10/10/26",
+"",
+"Instalar filtros de combustible"
+],
+[
+"Compartments",
+"Supports",
+"C14",
+"C14 supports",
+"",
+"10/9/26",
+"",
+"Soportes C14"
+],
+[
+"Plumbing",
+"Toilets",
+"R2, R4",
+"Toilet clean up",
+"",
+"10/5/26",
+"",
+"Limpieza de inodoros"
+],
+[
+"Upholstery",
+"Cushions",
+"Front top",
+"White cushions for the front top",
+"",
+"9/26/26",
+"Bertha",
+"Cojines blancos para la parte superior delantera"
+],
+[
+"Safety",
+"Fire Extinguishers",
+"",
+"Update fire extinguishers",
+"",
+"9/24/26",
+"",
+"Actualizar los extintores"
+],
+[
+"Sail Drive",
+"Shifting",
+"Port, SD1",
+"SD1 shifting without cables",
+"",
+"9/23/26",
+"",
+"Cambio de marcha del SD1 sin cables"
+],
+[
+"Hull",
+"Body",
+"Bow, Port",
+"Bow port boat's body",
+"",
+"9/23/26",
+"",
+"Casco del barco, proa babor"
+],
+[
+"Engine",
+"Water Filter",
+"",
+"Engine water filter",
+"",
+"9/23/26",
+"",
+"Filtro de agua del motor"
+],
+[
+"Safety",
+"EPIRB",
+"",
+"Fix EPIRB device with new batteries",
+"",
+"9/22/26",
+"",
+"Reparar el EPIRB con baterías nuevas"
+],
+[
+"Safety",
+"Fire Alarms",
+"",
+"Change fire alarm batteries",
+"",
+"9/20/26",
+"",
+"Cambiar las baterías de las alarmas de incendio"
+],
+[
+"Bilge",
+"Bilge Pumps",
+"",
+"Add control wiring for bilge pumps",
+"",
+"9/20/26",
+"",
+"Agregar cableado de control para las bombas de achique"
+],
+[
+"Electronics",
+"Tablet",
+"",
+"Install SyncThing on tablet (for music sync)",
+"",
+"9/20/26",
+"",
+"Instalar SyncThing en la tableta (para sincronizar música)"
+],
+[
+"Hull",
+"Bottom",
+"",
+"Wash bottom of the boat",
+"",
+"9/20/26",
+"",
+"Lavar el fondo del barco"
+],
+[
+"Electronics",
+"Autopilot",
+"",
+"Isolate the failed component, check rudder sensor, clean ACU400",
+"",
+"9/20/26",
+"",
+"Aislar el componente dañado, revisar el sensor del timón, limpiar el ACU400"
+],
+[
+"AirCon",
+"Current Draw",
+"R4",
+"Check air conditioner current draw (start with Room 4)",
+"",
+"9/18/26",
+"",
+"Revisar el consumo de corriente del aire acondicionado (empezar por la habitación 4)"
+],
+[
+"Engine",
+"Engine Mounts",
+"",
+"Install edge washers on engine mounts (larger bolt that engine sits on)",
+"",
+"9/1/26",
+"",
+"Instalar arandelas en los soportes del motor (el perno más grande sobre el que se apoya el motor)"
+],
+[
+"Plumbing",
+"Water Heater Tank",
+"",
+"Anode on hot water tank",
+"",
+"9/1/26",
+"",
+"Ánodo en el tanque de agua caliente"
+],
+[
+"Upholstery",
+"Sunbrella",
+"",
+"Repair fabric & zippers",
+"",
+"",
+"Bertha",
+"Reparar la tela y las cremalleras"
+],
+[
+"Equipment",
+"Buggy",
+"",
+"Repair buggy wheel",
+"",
+"",
+"Luis",
+"Reparar la rueda del buggy"
+],
+[
+"Kitchen",
+"Utensils",
+"",
+"Kitchen utensils cleaned",
+"",
+"",
+"Yordano",
+"Limpieza de los utensilios de cocina"
+],
+[
+"Rigging",
+"Sail",
+"",
+"Trim up sail so it does not damage the Sunbrella",
+"",
+"",
+"",
+"Ajustar la vela para que no dañe el Sunbrella"
+],
+[
+"Hull",
+"Body",
+"Bow, Port",
+"Hull repair: port bow side, damage from Pig Lovers dock",
+"",
+"",
+"",
+"Reparación del casco: lado de proa babor, daño del muelle Pig Lovers"
+],
+[
+"Electronics",
+"Starlink",
+"",
+"Return Starlink",
+"",
+"",
+"",
+"Devolver el Starlink"
+],
+[
+"Floor",
+"Anti-slip",
+"",
+"Anti-slip surfaces",
+"",
+"",
+"",
+"Superficies antideslizantes"
+],
+[
+"Electrical",
+"Shore Power",
+"",
+"110V/20A cable",
+"",
+"",
+"",
+"Cable de 110V/20A"
+],
+[
+"Electrical",
+"Shore Power",
+"Pylon",
+"Repair or get repaired the 110V/20A outlet on the shore power pylon (was an issue with a cable)",
+"",
+"",
+"",
+"Reparar o mandar a reparar el tomacorriente de 110V/20A en el poste de energía del muelle (era un problema con un cable)"
+]
+],
+"Translations": [
+[
+"ENG",
+"ESP"
+],
+[
+"AirCon",
+"Aire acondicionado"
+],
+[
+"Alternator Belts",
+"Correas del alternador"
+],
+[
+"Anti-slip",
+"Antideslizante"
+],
+[
+"Autopilot",
+"Piloto automático"
+],
+[
+"Bar area",
+"Zona de bar"
+],
+[
+"Bilge",
+"Sentina"
+],
+[
+"Bilge Pumps",
+"Bombas de achique"
+],
+[
+"Black Inserts",
+"Insertos negros"
+],
+[
+"Body",
+"Estructura"
+],
+[
+"Bottom",
+"Fondo"
+],
+[
+"Bow, Port",
+"Proa, babor"
+],
+[
+"Buggy",
+"Carrito"
+],
+[
+"C14",
+"C14"
+],
+[
+"Ceiling",
+"Techo"
+],
+[
+"Compartments",
+"Compartimentos"
+],
+[
+"Current Draw",
+"Consumo de corriente"
+],
+[
+"Cushions",
+"Cojines"
+],
+[
+"Electrical",
+"Sistema eléctrico"
+],
+[
+"Electronics",
+"Electrónica"
+],
+[
+"Engine",
+"Motor"
+],
+[
+"Engine Mounts",
+"Soportes del motor"
+],
+[
+"EPIRB",
+"Radiobaliza EPIRB"
+],
+[
+"Equipment",
+"Equipamiento"
+],
+[
+"Fire Alarms",
+"Alarmas contra incendios"
+],
+[
+"Fire Extinguishers",
+"Extintores"
+],
+[
+"Floor",
+"Piso"
+],
+[
+"Front top",
+"Parte superior delantera"
+],
+[
+"Fuel Filters",
+"Filtros de combustible"
+],
+[
+"Galleyway",
+"Pasillo de la cocina"
+],
+[
+"Gas Burner",
+"Quemador de gas"
+],
+[
+"Hatch",
+"Escotilla"
+],
+[
+"Hull",
+"Casco"
+],
+[
+"Interior",
+"Interior"
+],
+[
+"Kitchen",
+"Cocina"
+],
+[
+"M1, M2",
+"M1, M2"
+],
+[
+"Motherboard",
+"Placa madre"
+],
+[
+"Plumbing",
+"Plomería"
+],
+[
+"Port, SD1",
+"Babor, SD1"
+],
+[
+"Pylon",
+"Pilón"
+],
+[
+"R2",
+"R2"
+],
+[
+"R3",
+"R3"
+],
+[
+"R4",
+"R4"
+],
+[
+"Rigging",
+"Jarcia"
+],
+[
+"Safety",
+"Seguridad"
+],
+[
+"Sail",
+"Vela"
+],
+[
+"Sail Drive",
+"Transmisión saildrive"
+],
+[
+"Shifting",
+"Cambio de marchas"
+],
+[
+"Shore Power",
+"Conexión eléctrica del muelle"
+],
+[
+"Starlink",
+"Starlink"
+],
+[
+"Stove",
+"Fogón"
+],
+[
+"Sunbrella",
+"Lona Sunbrella"
+],
+[
+"Supports",
+"Soportes"
+],
+[
+"Tablet",
+"Tableta"
+],
+[
+"Toilets",
+"Baños"
+],
+[
+"Upholstery",
+"Tapicería"
+],
+[
+"Utensils",
+"Utensilios"
+],
+[
+"Water Filter",
+"Filtro de agua"
+],
+[
+"Water Heater Tank",
+"Tanque del calentador de agua"
+],
+[
+"Window",
+"Ventana"
+]
+]
+}

@@ -54,3 +54,6 @@
 - collect any specific rules about maintenance section here
 - maintenance will soon include pictures
 - proof read and suggest edits to source maintenance-master.md file
+- The master maintenance list now lives in the Google Sheet "Maintenance" (tabs Current, Log, Translations)
+- `maintenance/index.html` is a web app that reads the sheet (see `maintenance/SETUP.md`); `maintenance-eng.html` / `maintenance-spa.html` only redirect to it
+- Do not hand-edit maintenance HTML from `_md/maintenance/maintenance-master.md` anymore

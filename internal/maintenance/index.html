@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>Maintenance | Phoenix Internal</title>
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="theme-color" content="#14385c">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Maintenance">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <link rel="icon" href="icons/icon-192.png">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header id="top">
+    <div class="bar">
+      <h1 id="title">Maintenance</h1>
+      <div class="langs" role="group" aria-label="Language">
+        <button type="button" data-lang="en">EN</button><button type="button" data-lang="es">ES</button>
+      </div>
+      <button type="button" id="acctBtn" class="acct" aria-label="Account">⚙︎</button>
+    </div>
+    <div class="sub">
+      <button type="button" id="syncBtn" class="pill"></button>
+      <input id="search" type="search" autocomplete="off">
+    </div>
+    <nav id="jump" aria-label="Sections"></nav>
+  </header>
+
+  <main id="main"></main>
+
+  <dialog id="acct"></dialog>
+  <div id="toast" hidden></div>
+
+  <script src="config.js"></script>
+  <script src="app.js"></script>
+  <script src="https://accounts.google.com/gsi/client" async onload="window.__maGisReady && window.__maGisReady()"></script>
+</body>
+</html>

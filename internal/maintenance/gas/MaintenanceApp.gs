@@ -1,0 +1,232 @@
+/**
+ * Maintenance app — read-only data endpoint for the "Maintenance" sheet.
+ *
+ * Add this as a NEW file in the sheet's Apps Script project
+ * (Extensions → Apps Script → + → Script). It does not touch any existing code.
+ *
+ * One-time setup (see SETUP.md):
+ *   1. Paste your Google sign-in client ID into MA_CLIENT_ID below.
+ *   2. Select the function `maSetup` in the toolbar and click Run (approve access).
+ *   3. Deploy → New deployment → Web app.
+ *      Execute as: Me.  Who has access: Anyone.  Copy the Web app URL.
+ *
+ * Who can read: exactly the people the sheet is shared with (owner, editors,
+ * commenters, viewers). Manage that with the sheet's Share button.
+ *
+ * Sheet format (kept as is):
+ *   Current — row 1 = headers. A row with text in column A and no Desc-ENG is a
+ *             section title ("Monitor", "Current Items" ...). Rows below it are items.
+ *   Log     — row 1 = headers, one completed item per row.
+ *   Translations — ENG | ESP.
+ * Columns are found by header name, so adding or moving columns is safe.
+ */
+
+var MA_CLIENT_ID = 'PASTE-YOUR-CLIENT-ID.apps.googleusercontent.com';
+
+var MA_TABS = { current: 'Current', log: 'Log', translations: 'Translations' };
+
+// app field -> accepted header names (case-insensitive)
+var MA_COLUMNS = {
+  type:      ['Type'],
+  system:    ['System'],
+  component: ['Component'],
+  loc:       ['Loc', 'Location'],
+  eng:       ['Desc-ENG', 'Description'],
+  spa:       ['Desc-SPA'],
+  added:     ['Date-Add', 'Date Added'],
+  done:      ['Date-Comp', 'Date Completed'],
+  people:    ['Ppl', 'People'],
+  parts:     ['Parts?', 'Parts']
+};
+
+var MA_CACHE_SECONDS = 300;   // how long the share list and checked sign-ins are remembered
+
+// ---------- web endpoint ----------
+
+function doGet(e) {
+  return maHandle_(function () {
+    var p = (e && e.parameter) || {};
+    var user = maCheckUser_(p.idToken);
+    var ss = SpreadsheetApp.getActiveSpreadsheet();
+    return {
+      ok: true,
+      user: user,
+      sheetUrl: ss.getUrl(),
+      current: maReadCurrent_(),
+      log: maReadLog_(),
+      translations: maReadTranslations_(),
+      serverTime: Date.now()
+    };
+  });
+}
+
+// ---------- setup ----------
+
+/** Run once from the editor: asks for permissions and checks the configuration. */
+function maSetup() {
+  if (!MA_CLIENT_ID || MA_CLIENT_ID.indexOf('PASTE') === 0) throw new Error('Paste the client ID into MA_CLIENT_ID first');
+  var list = maShareList_(true);
+  maReadCurrent_(); maReadLog_(); maReadTranslations_();
+  Logger.log('Setup OK. People who can use the app: ' + list.join(', '));
+  return list;
+}
+
+// ---------- access ----------
+
+function maCheckUser_(idToken) {
+  if (!idToken) throw maErr_('signin', 'Sign in required');
+  var cache = CacheService.getScriptCache();
+  var tk = 'tok:' + maHash_(idToken);
+  var info = null, hit = cache.get(tk);
+  if (hit) info = JSON.parse(hit);
+  else {
+    var res = UrlFetchApp.fetch('https://oauth2.googleapis.com/tokeninfo?id_token=' + encodeURIComponent(idToken),
+      { muteHttpExceptions: true });
+    if (res.getResponseCode() !== 200) throw maErr_('signin', 'Sign-in expired');
+    info = JSON.parse(res.getContentText());
+  }
+  if (info.aud !== MA_CLIENT_ID) throw maErr_('signin', 'Sign-in is for a different app');
+  if (String(info.email_verified) !== 'true') throw maErr_('signin', 'Email not verified');
+  if (Number(info.exp) * 1000 < Date.now()) throw maErr_('signin', 'Sign-in expired');
+  if (!hit) cache.put(tk, JSON.stringify(info), MA_CACHE_SECONDS);
+
+  var email = String(info.email || '').toLowerCase();
+  var list = maShareList_(false);
+  var key = maNormEmail_(email);
+  var allowed = list.some(function (x) { return maNormEmail_(x) === key; });
+  if (!allowed) throw maErr_('not_shared', 'The sheet is not shared with ' + email, { email: email });
+  return { email: email, name: info.name || '', picture: info.picture || '' };
+}
+
+/** Owner + editors + commenters/viewers of this spreadsheet, lower-case. Cached for a few minutes. */
+function maShareList_(fresh) {
+  var cache = CacheService.getScriptCache();
+  if (!fresh) { var c = cache.get('share'); if (c) return JSON.parse(c); }
+  var file = DriveApp.getFileById(SpreadsheetApp.getActiveSpreadsheet().getId());
+  var people = [];
+  var owner = file.getOwner(); if (owner) people.push(owner);
+  people = people.concat(file.getEditors(), file.getViewers());
+  var list = [], seen = {};
+  people.forEach(function (u) {
+    var m = String(u.getEmail() || '').toLowerCase();
+    if (m && !seen[m]) { seen[m] = 1; list.push(m); }
+  });
+  cache.put('share', JSON.stringify(list), MA_CACHE_SECONDS);
+  return list;
+}
+
+/** Gmail ignores dots and anything after "+" in the name part. */
+function maNormEmail_(m) {
+  m = String(m || '').toLowerCase().trim();
+  var at = m.lastIndexOf('@'); if (at < 0) return m;
+  var name = m.slice(0, at), dom = m.slice(at + 1);
+  if (dom === 'gmail.com' || dom === 'googlemail.com') {
+    name = name.split('+')[0].replace(/\./g, ''); dom = 'gmail.com';
+  }
+  return name + '@' + dom;
+}
+
+// ---------- reading ----------
+
+function maTab_(name) {
+  var sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(name);
+  if (!sh) throw maErr_('setup', 'Tab "' + name + '" not found');
+  return sh;
+}
+
+/** Display values (dates exactly as shown in the sheet), header row first. */
+function maGrid_(name) {
+  var sh = maTab_(name);
+  var nr = sh.getLastRow(), nc = sh.getLastColumn();
+  if (nr < 1 || nc < 1) return [[]];
+  return sh.getRange(1, 1, nr, nc).getDisplayValues();
+}
+
+function maColumns_(headers) {
+  var h = headers.map(function (x) { return maClean_(x).toLowerCase(); });
+  var cols = {};
+  Object.keys(MA_COLUMNS).forEach(function (f) {
+    MA_COLUMNS[f].some(function (name) {
+      var i = h.indexOf(name.toLowerCase());
+      if (i >= 0) { cols[f] = i; return true; }
+      return false;
+    });
+  });
+  return cols;
+}
+
+function maItem_(row, cols) {
+  var it = {};
+  ['system', 'component', 'loc', 'eng', 'spa', 'added', 'done', 'people'].forEach(function (f) {
+    if (cols[f] !== undefined) { var v = maClean_(row[cols[f]]); if (v) it[f] = v; }
+  });
+  if (cols.parts !== undefined && /^(y|yes|si|sí|x|true)$/i.test(maClean_(row[cols.parts]))) it.parts = true;
+  return it;
+}
+
+/** Sections in sheet order: [{title, items:[...]}]. */
+function maReadCurrent_() {
+  var g = maGrid_(MA_TABS.current);
+  var cols = maColumns_(g[0] || []);
+  if (cols.eng === undefined) throw maErr_('setup', 'Column "Desc-ENG" not found in ' + MA_TABS.current);
+  var sections = [], cur = null;
+  for (var r = 1; r < g.length; r++) {
+    var row = g[r];
+    var eng = maClean_(row[cols.eng]);
+    if (!eng) {
+      var title = '';
+      for (var c = 0; c < row.length && !title; c++) title = maClean_(row[c]);
+      if (title) { cur = { title: title, items: [] }; sections.push(cur); }
+      continue;                       // blank row: nothing to show
+    }
+    if (!cur) { cur = { title: '', items: [] }; sections.push(cur); }   // items before any title
+    cur.items.push(maItem_(row, cols));
+  }
+  return sections;
+}
+
+function maReadLog_() {
+  var g = maGrid_(MA_TABS.log);
+  var cols = maColumns_(g[0] || []);
+  if (cols.eng === undefined) return [];
+  var items = [];
+  for (var r = 1; r < g.length; r++) {
+    if (maClean_(g[r][cols.eng])) items.push(maItem_(g[r], cols));
+  }
+  return items;
+}
+
+/** [[eng, esp], ...] */
+function maReadTranslations_() {
+  var sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(MA_TABS.translations);
+  if (!sh) return [];
+  var g = maGrid_(MA_TABS.translations);
+  var out = [];
+  for (var r = 1; r < g.length; r++) {
+    var en = maClean_(g[r][0]), es = maClean_(g[r][1]);
+    if (en && es) out.push([en, es]);
+  }
+  return out;
+}
+
+// ---------- helpers ----------
+
+function maHandle_(fn) {
+  var out;
+  try { out = fn(); }
+  catch (err) { out = { ok: false, code: (err && err.code) || 'error', error: String(err && err.message || err) };
+    if (err && err.extra) for (var k in err.extra) out[k] = err.extra[k]; }
+  return ContentService.createTextOutput(JSON.stringify(out)).setMimeType(ContentService.MimeType.JSON);
+}
+
+function maErr_(code, msg, extra) { var e = new Error(msg); e.code = code; e.extra = extra; return e; }
+
+function maHash_(s) {
+  var b = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, s);
+  return b.map(function (x) { return ((x + 256) % 256).toString(16); }).join('').slice(0, 40);
+}
+
+function maClean_(v) {
+  // strip invisible characters (e.g. word-joiners pasted in from other apps)
+  return String(v === null || v === undefined ? '' : v).replace(/[​-‍⁠﻿]/g, '').trim();
+}

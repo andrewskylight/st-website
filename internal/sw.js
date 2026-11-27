@@ -7,7 +7,7 @@
 //   the background.
 // - Other sites (Google sign-in, Sheets API, maps) are never cached here.
 
-const VERSION = '57ead2e3ef';
+const VERSION = '49f822a9e7';
 const CACHE = 'phoenix-internal-' + VERSION;
 const PRECACHE = [
   "/internal/",
@@ -91,8 +91,6 @@ const PRECACHE = [
   "/internal/img/routes/S3b - Banana Pig Beach - Overview.jpg",
   "/internal/img/routes/S3b - Banana Pig Beach - Satellite.jpg",
   "/internal/js/pwa.js",
-  "/internal/maintenance/maintenance-eng.html",
-  "/internal/maintenance/maintenance-spa.html",
   "/internal/maintenance/oil-change-eng.html",
   "/internal/maintenance/oil-change-spa.html",
   "/internal/maintenance/raymarine-acu400-eng.html",
@@ -104,6 +102,12 @@ const PRECACHE = [
   "/internal/operations/routes-eng.html",
   "/internal/operations/routes-spa.html"
 ];
+// Separate apps with their own service worker (e.g. /internal/maintenance/): left alone here.
+const SEPARATE_EXACT = ["/internal/maintenance/", "/internal/maintenance/app.js", "/internal/maintenance/config.js", "/internal/maintenance/index.html", "/internal/maintenance/maintenance-eng.html", "/internal/maintenance/maintenance-spa.html", "/internal/maintenance/manifest.webmanifest", "/internal/maintenance/styles.css", "/internal/maintenance/sw.js"];
+const SEPARATE_PREFIXES = ["/internal/maintenance/gas/", "/internal/maintenance/icons/", "/internal/maintenance/test/"];
+function isSeparate(path) {
+  return SEPARATE_EXACT.includes(path) || SEPARATE_PREFIXES.some((p) => path.startsWith(p));
+}
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
@@ -136,6 +140,7 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;       // pass through
   if (!url.pathname.startsWith('/internal/')) return;
+  if (isSeparate(url.pathname)) return;                  // its own service worker handles it
 
   if (isPage(req)) {
     event.respondWith(
