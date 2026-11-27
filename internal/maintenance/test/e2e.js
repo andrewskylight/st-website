@@ -52,6 +52,9 @@ async function newPhone(browser, tokens) {
   const counts = await a.$$eval('.section .count', l => l.map(x => x.textContent));
   ok(counts.slice(0, 7).join(',') === '1,5,1,2,4,1,6', 'items per section match the sheet: ' + counts.join(','));
   ok(await a.locator('.item', { hasText: 'Replace hatch frame' }).locator('.tag.parts').count() === 1, 'Parts? = y shows "needs parts"');
+  const partsOrder = await a.$$eval('.section:not(#recent)', secs => secs.map(s =>
+    [...s.querySelectorAll('.item')].map(i => i.querySelector('.tag.parts') ? 'P' : '-').join('')));
+  ok(partsOrder.every(o => !/P-/.test(o)) && partsOrder.some(o => /-P/.test(o)), 'needs-parts items sit at the bottom of each section: ' + partsOrder.join(' '));
   ok(await a.locator('#jump .chip').count() === 8, 'jump bar has a chip per section');
   ok(await a.locator('.tag.tr').count() === 0, 'no translation marks in English');
   await a.screenshot({ path: path.join(shots, '2-list-en.png') });

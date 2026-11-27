@@ -211,7 +211,10 @@
 
     var html = '', chips = '', shown = 0;
     (S.data.current || []).forEach(function (sec, i) {
-      var items = sec.items.filter(matches);
+      var items = sec.items.filter(matches)
+        .map(function (it, j) { return { it: it, j: j }; })
+        .sort(function (a, b) { return (a.it.parts ? 1 : 0) - (b.it.parts ? 1 : 0) || a.j - b.j; })  // needs-parts last, else sheet order
+        .map(function (x) { return x.it; });
       if (!items.length) return;
       shown += items.length;
       var id = 'sec-' + i;
