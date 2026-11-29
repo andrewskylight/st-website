@@ -10,6 +10,7 @@ function makeToken(email, opts = {}) {
   return 'x.' + Buffer.from(JSON.stringify(payload)).toString('base64url') + '.sig';
 }
 
+const moves = { count: 0 };   // how many moveRows calls the script made
 function makeSheet(name, grid) {
   const g = grid.map(r => r.slice());
   const width = () => Math.max(0, ...g.map(r => r.length));
@@ -18,9 +19,19 @@ function makeSheet(name, grid) {
     getLastRow: () => { let n = g.length; while (n > 0 && g[n - 1].every(v => v === '')) n--; return n; },
     getLastColumn: () => width(),
     getRange: (r, c, nr = 1, nc = 1) => ({
+      getRow: () => r, getNumRows: () => nr,
       getDisplayValues: () => g.slice(r - 1, r - 1 + nr).map(row => {
         const out = []; for (let j = 0; j < nc; j++) out.push(String(row[c - 1 + j] ?? '')); return out; })
     }),
+    // Sheet.moveRows(rowSpec, destinationIndex): rows of rowSpec go before row destinationIndex (original numbering)
+    moveRows: (range, dest) => {
+      const r = range.getRow(), n = range.getNumRows();
+      if (dest >= r && dest <= r + n) return;
+      while (g.length < Math.max(r + n - 1, dest - 1)) g.push([]);
+      const rows = g.splice(r - 1, n);
+      g.splice(dest > r ? dest - 1 - n : dest - 1, 0, ...rows);
+      moves.count++;
+    },
     grid: g
   };
 }
@@ -40,7 +51,7 @@ function load(sheetJson, gsPath) {
   };
   const user = e => ({ getEmail: () => e });
   const ctx = {
-    SpreadsheetApp: { getActiveSpreadsheet: () => ss },
+    SpreadsheetApp: { getActiveSpreadsheet: () => ss, flush: () => {} },
     DriveApp: { getFileById: () => ({
       getOwner: () => user(share.owner), getEditors: () => share.editors.map(user), getViewers: () => share.viewers.map(user) }) },
     CacheService: { getScriptCache: () => ({ get: k => cache.has(k) ? cache.get(k) : null, put: (k, v) => cache.set(k, v) }) },
@@ -70,7 +81,7 @@ function load(sheetJson, gsPath) {
   vm.createContext(ctx);
   const src = fs.readFileSync(gsPath, 'utf8').replace(/var MA_CLIENT_ID = '[^']*';/, "var MA_CLIENT_ID = '" + CLIENT_ID + "';");
   vm.runInContext(src, ctx);
-  return { ctx, sheets, share, cache, props, clock };
+  return { ctx, sheets, share, cache, props, clock, moves };
 }
 
 module.exports = { load, makeToken, CLIENT_ID };

@@ -1,6 +1,6 @@
 /* Offline cache for the app itself (scope: /internal/maintenance/).
  * Sheet data lives in localStorage; Google sign-in and the Apps Script endpoint are other origins and are never cached. */
-var CACHE = 'ma-v1.2.0';
+var CACHE = 'ma-v1.3.0';
 var FILES = ['./', 'index.html', 'app.js', 'config.js', 'styles.css', 'manifest.webmanifest',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png'];
 

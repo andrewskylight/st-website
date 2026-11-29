@@ -1,7 +1,8 @@
 # Maintenance app: setup (about 15 minutes, once)
 
 The app shows the **Maintenance** Google Sheet on any phone or computer, in English or Spanish.
-It works offline from the last copy it downloaded. Phase 1 is read only, so edits are still made in the sheet.
+It works offline from the last copy it downloaded. Editors can reorder items in the Current Items tab;
+every other edit is still made in the sheet.
 
 **Who can use it:** exactly the people the sheet is shared with (owner, editors, commenters, viewers).
 To manage access, use the sheet's **Share** button. People sign in once with "Sign in with Google".
@@ -59,6 +60,14 @@ Commit and push. After a minute the app is at <https://sailtomorrow.com/internal
 ## How it behaves
 - Sections, their order and names come from the sheet's title rows ("Monitor", "Current Items" …).
   Add, rename or reorder them in the sheet and the app follows. Items come from the rows below each title.
+- **Reordering:** on the Current Items tab, people who can *edit* the sheet (owner and editors) see a
+  **↕ Reorder** button. Tap it, drag an item by its ☰ handle within its section, then tap **Done**.
+  Each drop is saved straight away: the script moves that row in the Current tab (the whole row, with its
+  formatting), so the sheet and every phone show the new order. Viewers and commenters don't get the button.
+  Items marked Parts? = y always stay at the bottom of their section, so they can only be reordered among
+  themselves; the first reorder of a section also moves those rows to the bottom in the sheet.
+  If someone changed that section in the sheet since the phone last refreshed, nothing is moved: the app
+  says so and shows the latest list. Reordering needs internet.
 - **Recently Repaired** comes from the Log tab, newest first.
 - **Spanish:** the row's Desc-SPA is used first. If it's empty, the app looks in the Translations tab.
   If there's still nothing, the English text is shown with a "falta traducción" mark.

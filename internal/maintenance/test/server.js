@@ -41,10 +41,26 @@ http.createServer((req, res) => {
       const g = gas.sheets[tab].grid; while (g.length < r) g.push([]); while (g[r - 1].length < c) g[r - 1].push('');
       g[r - 1][c - 1] = v;
     }
-    res.writeHead(200, cors); return res.end(JSON.stringify({ apiDown, calls }));
+    if (u.searchParams.has('col')) {   // read one column of a tab: [tab, col] (1-based)
+      const [tab, c] = JSON.parse(u.searchParams.get('col'));
+      res.writeHead(200, cors); return res.end(JSON.stringify(gas.sheets[tab].grid.map(r => r[c - 1] ?? '')));
+    }
+    if (u.searchParams.has('insertRow')) {   // simulate someone inserting a row in the sheet: [tab, row, values]
+      const [tab, r, vals] = JSON.parse(u.searchParams.get('insertRow'));
+      gas.sheets[tab].grid.splice(r - 1, 0, vals);
+    }
+    res.writeHead(200, cors); return res.end(JSON.stringify({ apiDown, calls, moves: gas.moves.count }));
   }
   if (apiDown) { req.destroy(); return; }
   calls++;
+  if (req.method === 'POST') {   // the real web app gets POSTs as text/plain, so no CORS preflight either
+    let body = ''; req.on('data', d => { body += d; });
+    req.on('end', () => {
+      const out = gas.ctx.doPost({ parameter: Object.fromEntries(u.searchParams), postData: { contents: body, type: req.headers['content-type'] } });
+      res.writeHead(200, cors); res.end(out.text);
+    });
+    return;
+  }
   const out = gas.ctx.doGet({ parameter: Object.fromEntries(u.searchParams) });
   res.writeHead(200, cors); res.end(out.text);
 }).listen(8091);

@@ -193,6 +193,84 @@ async function newPhone(browser, tokens) {
   const none = await (await fetch(API + '/exec')).json();
   ok(!none.ok && none.code === 'signin', 'no token is refused');
 
+  // 12. reordering: only people who can edit the sheet; the rows move in the sheet itself
+  const descs = async () => (await ctl('col=' + encodeURIComponent(JSON.stringify(['Current', 5])))).map(String);
+  const shown = (p, sec) => p.$$eval('#' + sec + ' .item .desc', l => l.map(x => x.textContent));
+  const dragTo = async (p, sec, from, to) => {   // drag item `from` of a section by its handle onto item `to`
+    const items = p.locator('#' + sec + ' .item');
+    await p.evaluate(s => { const el = document.getElementById(s); window.scrollTo(0, el.getBoundingClientRect().top + window.scrollY - 160); }, sec);
+    const g = await items.nth(from).locator('.grip').boundingBox(), dst = await items.nth(to).boundingBox();
+    await p.mouse.move(g.x + g.width / 2, g.y + g.height / 2); await p.mouse.down();
+    const y1 = to < from ? dst.y + 4 : dst.y + dst.height - 4;
+    for (let k = 1; k <= 8; k++) await p.mouse.move(g.x + g.width / 2, g.y + g.height / 2 + (y1 - g.y - g.height / 2) * k / 8);
+    await p.mouse.up();
+    await p.waitForFunction(() => !window.__ma.saving());
+  };
+  const { page: h } = await newPhone(browser, tokens);       // Hector is a viewer
+  await h.goto(APP); await h.evaluate(() => localStorage.setItem('test.auto', 'hector')); await h.reload();
+  await h.waitForSelector('.section');
+  ok(await h.locator('[data-act=reorder]').count() === 0 && await h.locator('.grip').count() === 0, 'a viewer gets no Reorder button');
+  const hs = await h.evaluate(() => JSON.parse(localStorage.getItem('ma.session')).t);
+  const hp = await (await fetch(API + '/exec', { method: 'POST', body: JSON.stringify({ session: hs, action: 'reorder', title: 'Monitor', order: [] }) })).json();
+  ok(!hp.ok && hp.code === 'not_editor', 'the script refuses a reorder from a viewer: ' + hp.code);
+  const np = await (await fetch(API + '/exec', { method: 'POST', body: JSON.stringify({ action: 'reorder', title: 'Monitor', order: [] }) })).json();
+  ok(!np.ok && np.code === 'signin', 'the script refuses a reorder without sign-in');
+
+  // Dave is an editor (phone c, in Spanish)
+  await c.evaluate(() => window.__ma.refresh(true)); await c.waitForSelector('[data-act=reorder]');
+  ok(await c.textContent('[data-act=reorder]') === '↕ Reordenar', 'an editor gets a Reorder button, in Spanish');
+  ok(await c.locator('.grip').count() === 0, 'no drag handles until Reorder is tapped');
+  await c.fill('#search', 'hatch');
+  await c.click('[data-act=reorder]');
+  ok(await c.inputValue('#search') === '' && await c.isDisabled('#search'), 'reorder mode clears and locks the search');
+  ok((await c.textContent('.tools .hint')).startsWith('Arrastre ☰') && await c.textContent('[data-act=reorder]') === 'Listo', 'reorder hint and Done in Spanish');
+  ok(await c.locator('.grip').count() === await c.locator('.item').count() && await c.locator('[data-mv]').count() === 0, 'every item has a drag handle and nothing else');
+  ok(await c.locator('#sec-1 .item.untranslated').count() === 5 && await c.locator('#sec-0 .item .what').textContent() === 'Sentina · Aire acondicionado',
+    'Spanish translations still show in reorder mode');
+  await c.screenshot({ path: path.join(shots, '6-reorder-es.png') });
+  const before1 = await shown(c, 'sec-1');
+  const m0 = (await ctl('')).moves;
+  await dragTo(c, 'sec-1', 2, 0);
+  const after1 = await shown(c, 'sec-1');
+  ok(after1[0] === before1[2] && after1[1] === before1[0], 'dragging the third item to the top moves it there: ' + after1[0]);
+  const engOrder = (await c.evaluate(() => window.__ma.state().data.current[1].items.map(i => i.eng)));
+  ok((await descs()).slice(5, 10).join('|') === engOrder.join('|'), 'the sheet rows are in the new order: ' + (await descs()).slice(5, 10).join(' | '));
+  ok(engOrder[4] === 'Replace hatch frame (cracked)', 'the needs-parts row is moved to the bottom of the section in the sheet too');
+  ok((await descs())[4] === '' && (await descs())[10] === '' && (await ctl('')).moves > m0, 'section title and blank rows stay where they were');
+  // a needs-parts item can't be dragged above the others
+  const m1 = (await ctl('')).moves;
+  await dragTo(c, 'sec-1', 4, 0);
+  ok((await shown(c, 'sec-1')).join('|') === after1.join('|') && (await ctl('')).moves === m1, 'a needs-parts item stays below the others');
+  // drag down, then reload: the order comes back from the sheet
+  await dragTo(c, 'sec-1', 0, 3);
+  const after2 = await shown(c, 'sec-1');
+  ok(after2[3] === after1[0], 'dragging down works: ' + after2.join(' | '));
+  await c.reload(); await c.waitForSelector('.section');
+  await c.waitForFunction(() => window.__ma.state().state === 'idle');
+  ok((await shown(c, 'sec-1')).join('|') === after2.join('|'), 'the new order is still there after reloading (read back from the sheet)');
+  // someone inserts a row above in the sheet meanwhile: rows shift, the app still moves the right items
+  await c.click('[data-act=reorder]');
+  await ctl('insertRow=' + encodeURIComponent(JSON.stringify(['Current', 3, ['', 'Deck', '', '', 'New monitor item']])));
+  await dragTo(c, 'sec-1', 1, 0);
+  const after3 = await shown(c, 'sec-1');
+  const d3 = await descs();
+  ok(d3.slice(6, 11).join('|') === (await c.evaluate(() => window.__ma.state().data.current[1].items.map(i => i.eng))).join('|') && after3[0] === after2[1],
+    'reorder still lands right after rows were inserted above: ' + d3.slice(6, 11).join(' | '));
+  ok(await c.locator('.item', { hasText: 'New monitor item' }).count() === 1, 'the list is updated from the sheet after saving');
+  // someone edits an item's text meanwhile: refused, the list is reloaded, the sheet is untouched
+  const m2 = (await ctl('')).moves, firstRow = d3.indexOf((await c.evaluate(() => window.__ma.state().data.current[1].items[0].eng))) + 1;
+  await ctl('cell=' + encodeURIComponent(JSON.stringify(['Current', firstRow, 5, 'Edited in the sheet'])));
+  await dragTo(c, 'sec-1', 0, 2);
+  await c.waitForFunction(() => /^Otra persona/.test(document.getElementById('toast').textContent), null, { timeout: 5000 }).catch(() => {});
+  const tt = await c.textContent('#toast');
+  ok(tt.startsWith('Otra persona cambió la hoja') && (await ctl('')).moves === m2, 'a stale order is refused and nothing moves: ' + tt);
+  await c.waitForSelector('.item >> text=Edited in the sheet');
+  ok(true, 'the latest sheet is shown after a refused reorder');
+  await c.click('[data-act=reorder]');
+  ok(await c.locator('.grip').count() === 0 && !(await c.isDisabled('#search')), 'Done leaves reorder mode');
+  await c.click('[data-tab=log]');
+  ok(await c.locator('[data-act=reorder]').count() === 0, 'no Reorder on the Log tab');
+
   await browser.close();
   console.log(fails ? fails + ' FAILED' : 'ALL PASSED');
   process.exit(fails ? 1 : 0);

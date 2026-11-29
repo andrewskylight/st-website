@@ -111,3 +111,18 @@ dialog::backdrop { background: rgba(0,0,0,.35); }
   main { padding-top: 18px; }
   .desc { font-size: 1.02rem; }
 }
+
+/* reordering (Current tab, editors only) */
+.tools { display: flex; align-items: center; justify-content: flex-end; gap: 10px; margin: 0 0 10px; }
+.tools .hint { flex: 1; color: var(--mute); font-size: .85rem; }
+.btn.small { padding: 6px 12px; font-size: .88rem; border-radius: 999px; }
+.item.ord { display: flex; align-items: center; gap: 8px; padding-right: 4px; background: var(--card); position: relative; }
+.item.ord .body { flex: 1; min-width: 0; }
+.item.ord .ctl { flex: none; display: flex; align-items: center; }
+.grip {
+  display: flex; align-items: center; justify-content: center; width: 44px; height: 44px;
+  color: var(--mute); font-size: 1.3rem; cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none;
+}
+.item.dragging { z-index: 2; box-shadow: 0 6px 18px rgba(16,24,40,.22); border-radius: 8px; }
+.item.dragging .grip { cursor: grabbing; color: var(--blue); }
+#search:disabled { opacity: .5; }

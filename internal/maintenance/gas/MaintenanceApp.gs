@@ -1,5 +1,7 @@
 /**
- * Maintenance app — read-only data endpoint for the "Maintenance" sheet.
+ * Maintenance app — data endpoint for the "Maintenance" sheet.
+ * Reads everything (doGet); the one thing it writes is the order of items in a
+ * Current section, when someone who can edit the sheet reorders them (doPost).
  *
  * Add this as a NEW file in the sheet's Apps Script project
  * (Extensions → Apps Script → + → Script). It does not touch any existing code.
@@ -12,6 +14,8 @@
  *
  * Who can read: exactly the people the sheet is shared with (owner, editors,
  * commenters, viewers). Manage that with the sheet's Share button.
+ * Who can reorder: the owner and editors only (people who could move the rows
+ * in the sheet themselves). Reordering moves the actual rows in the Current tab.
  *
  * Staying signed in: a Google sign-in only lasts 1 hour, so after checking it
  * once the script hands the phone its own signed "session" that lasts
@@ -58,6 +62,7 @@ function doGet(e) {
     return {
       ok: true,
       user: user,
+      canEdit: maCanEdit_(user.email),
       session: maNewSession_(user),
       sheetUrl: ss.getUrl(),
       current: maReadCurrent_(),
@@ -65,6 +70,25 @@ function doGet(e) {
       translations: maReadTranslations_(),
       serverTime: Date.now()
     };
+  });
+}
+
+/**
+ * Writes. Body (sent as text/plain JSON, so browsers don't need a CORS preflight):
+ *   { session | idToken, action: 'reorder', title, titleRow, order: [{ row, eng }, ...] }
+ * `order` is every item of that section in its new order, each named by the sheet row and
+ * Desc-ENG the app last saw, so a sheet edited in the meantime is noticed instead of scrambled.
+ */
+function doPost(e) {
+  return maHandle_(function () {
+    var body;
+    try { body = JSON.parse((e && e.postData && e.postData.contents) || '{}'); }
+    catch (err) { throw maErr_('bad_request', 'Not JSON'); }
+    var user = maCheckUser_(body.idToken, body.session);
+    if (!maCanEdit_(user.email)) throw maErr_('not_editor', user.email + ' can view the sheet but not edit it', { email: user.email });
+    if (body.action !== 'reorder') throw maErr_('bad_request', 'Unknown action');
+    var rows = maReorder_(body);
+    return { ok: true, user: user, session: maNewSession_(user), rows: rows, current: maReadCurrent_(), serverTime: Date.now() };
   });
 }
 
@@ -160,20 +184,32 @@ function maReadSession_(t) {
 }
 
 /** Owner + editors + commenters/viewers of this spreadsheet, lower-case. Cached for a few minutes. */
-function maShareList_(fresh) {
+function maShareList_(fresh) { return maShare_(fresh).all; }
+
+/** True for the owner and editors (they can reorder); commenters and viewers can only read. */
+function maCanEdit_(email) {
+  var key = maNormEmail_(email);
+  return maShare_(false).editors.some(function (x) { return maNormEmail_(x) === key; });
+}
+
+/** { all: [...], editors: [owner + editors] }, lower-case. Cached for a few minutes. */
+function maShare_(fresh) {
   var cache = CacheService.getScriptCache();
-  if (!fresh) { var c = cache.get('share'); if (c) return JSON.parse(c); }
+  if (!fresh) { var c = cache.get('share2'); if (c) return JSON.parse(c); }
   var file = DriveApp.getFileById(SpreadsheetApp.getActiveSpreadsheet().getId());
-  var people = [];
-  var owner = file.getOwner(); if (owner) people.push(owner);
-  people = people.concat(file.getEditors(), file.getViewers());
-  var list = [], seen = {};
-  people.forEach(function (u) {
-    var m = String(u.getEmail() || '').toLowerCase();
-    if (m && !seen[m]) { seen[m] = 1; list.push(m); }
-  });
-  cache.put('share', JSON.stringify(list), MA_CACHE_SECONDS);
-  return list;
+  var owner = file.getOwner();
+  var editors = (owner ? [owner] : []).concat(file.getEditors());
+  var emails = function (people) {
+    var list = [], seen = {};
+    people.forEach(function (u) {
+      var m = String(u.getEmail() || '').toLowerCase();
+      if (m && !seen[m]) { seen[m] = 1; list.push(m); }
+    });
+    return list;
+  };
+  var out = { all: emails(editors.concat(file.getViewers())), editors: emails(editors) };
+  cache.put('share2', JSON.stringify(out), MA_CACHE_SECONDS);
+  return out;
 }
 
 /** Gmail ignores dots and anything after "+" in the name part. */
@@ -225,7 +261,7 @@ function maItem_(row, cols) {
   return it;
 }
 
-/** Sections in sheet order: [{title, items:[...]}]. */
+/** Sections in sheet order: [{title, row, items:[{..., row}]}]. `row` is the 1-based sheet row (0 = no title row). */
 function maReadCurrent_() {
   var g = maGrid_(MA_TABS.current);
   var cols = maColumns_(g[0] || []);
@@ -237,13 +273,83 @@ function maReadCurrent_() {
     if (!eng) {
       var title = '';
       for (var c = 0; c < row.length && !title; c++) title = maClean_(row[c]);
-      if (title) { cur = { title: title, items: [] }; sections.push(cur); }
+      if (title) { cur = { title: title, row: r + 1, items: [] }; sections.push(cur); }
       continue;                       // blank row: nothing to show
     }
-    if (!cur) { cur = { title: '', items: [] }; sections.push(cur); }   // items before any title
-    cur.items.push(maItem_(row, cols));
+    if (!cur) { cur = { title: '', row: 0, items: [] }; sections.push(cur); }   // items before any title
+    var it = maItem_(row, cols);
+    it.row = r + 1;
+    cur.items.push(it);
   }
   return sections;
+}
+
+// ---------- reordering ----------
+
+/**
+ * Moves the rows of one Current section into the order asked for, using Sheet.moveRows so each
+ * row keeps all its cells, formatting and notes. Only rows inside that section move; title rows,
+ * blank rows and other sections stay put. Returns the new sheet row of each item, in `order`'s order.
+ */
+function maReorder_(req) {
+  var order = req.order;
+  if (!Array.isArray(order) || !order.length || order.length > 500) throw maErr_('bad_request', 'No order');
+  var lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    var sh = maTab_(MA_TABS.current);
+    var sec = maFindSection_(maReadCurrent_(), maClean_(req.title), Number(req.titleRow) || 0);
+    if (!sec || sec.items.length !== order.length) throw maErr_('changed', 'The sheet changed');
+    // match each requested item to a row of the section: same row and text, else the only row with that text
+    var used = {}, target = order.map(function (o) {
+      var eng = maClean_(o && o.eng), row = Number(o && o.row), hit = -1;
+      sec.items.forEach(function (it, i) { if (hit < 0 && !used[i] && it.row === row && it.eng === eng) hit = i; });
+      if (hit < 0) {
+        var same = [];
+        sec.items.forEach(function (it, i) { if (!used[i] && it.eng === eng) same.push(i); });
+        if (same.length === 1) hit = same[0];
+      }
+      if (hit < 0) throw maErr_('changed', 'The sheet changed');
+      used[hit] = true;
+      return hit;
+    });
+    var rowOf = sec.items.map(function (it) { return it.row; });
+    var nextAfter = function (r) {     // the item row that follows sheet row r (or -1)
+      var best = -1;
+      rowOf.forEach(function (x, i) { if (x > r && (best < 0 || x < rowOf[best])) best = i; });
+      return best;
+    };
+    for (var k = 0; k < target.length; k++) {
+      var id = target[k], dest;
+      if (k === 0) {
+        var first = nextAfter(0);
+        if (first === id) continue;
+        dest = rowOf[first];                                  // put it before the section's first item
+      } else {
+        var prev = target[k - 1];
+        if (nextAfter(rowOf[prev]) === id) continue;
+        dest = rowOf[prev] + 1;                               // put it right below the previous one
+      }
+      var src = rowOf[id];
+      sh.moveRows(sh.getRange(src, 1), dest);
+      rowOf = rowOf.map(function (x, i) {                    // where every item row is now
+        if (i === id) return src < dest ? dest - 1 : dest;
+        if (src < dest && x > src && x < dest) return x - 1;
+        if (src > dest && x >= dest && x < src) return x + 1;
+        return x;
+      });
+    }
+    SpreadsheetApp.flush();
+    return target.map(function (i) { return rowOf[i]; });
+  } finally { lock.releaseLock(); }
+}
+
+/** The section with this title; if several share it, the one whose title is on titleRow. */
+function maFindSection_(sections, title, titleRow) {
+  var same = sections.filter(function (s) { return s.title === title; });
+  if (same.length === 1) return same[0];
+  for (var i = 0; i < same.length; i++) if (same[i].row === titleRow) return same[i];
+  return null;
 }
 
 function maReadLog_() {

@@ -1,10 +1,11 @@
-/* Maintenance — read-only view of the Maintenance Google Sheet, offline-capable.
+/* Maintenance — view of the Maintenance Google Sheet, offline-capable.
+ * Editors can also reorder items within a Current section; the rows are moved in the sheet itself.
  * Built on the SuperValue app pattern: Apps Script endpoint + static web app + localStorage copy.
  * Access: one-tap Google sign-in; the script only answers people the sheet is shared with. */
 (function () {
   'use strict';
 
-  var VERSION = '1.2.0';
+  var VERSION = '1.3.0';
   var CFG = window.MA_CONFIG || {};
 
   // ---------- text ----------
@@ -21,7 +22,11 @@
       notSetUp: 'The app is not set up yet. See SETUP.md in internal/maintenance.',
       error: 'Could not update', recent: 'Recently Repaired', parts: 'needs parts', needsTr: 'needs translation',
       added: 'added', done: 'done', items: 'items', nothing: 'No items match.', other: 'Other',
-      tabCurrent: 'Current Items', tabLog: 'Log', version: 'Version'
+      tabCurrent: 'Current Items', tabLog: 'Log', version: 'Version',
+      reorder: 'Reorder', reorderDone: 'Done', reorderHint: 'Drag ☰ to move an item. The new order is saved to the sheet.',
+      drag: 'Drag to reorder', saving: 'Saving…', saved: 'Order saved to the sheet',
+      saveFailed: 'Could not save the new order. Showing the sheet as it is.', orderChanged: 'The sheet was changed by someone else. Showing the latest list, try again.',
+      notEditor: 'Only people who can edit the sheet can reorder.', needsOnline: 'Reordering needs internet.'
     },
     es: {
       title: 'Mantenimiento', search: 'Buscar…', signIn: 'Inicie sesión para ver la lista de mantenimiento',
@@ -35,7 +40,11 @@
       notSetUp: 'La app todavía no está configurada. Vea SETUP.md en internal/maintenance.',
       error: 'No se pudo actualizar', recent: 'Reparaciones recientes', parts: 'faltan piezas', needsTr: 'falta traducción',
       added: 'agregado', done: 'hecho', items: 'artículos', nothing: 'Ningún artículo coincide.', other: 'Otros',
-      tabCurrent: 'Artículos actuales', tabLog: 'Registro', version: 'Versión'
+      tabCurrent: 'Artículos actuales', tabLog: 'Registro', version: 'Versión',
+      reorder: 'Reordenar', reorderDone: 'Listo', reorderHint: 'Arrastre ☰ para mover un artículo. El nuevo orden se guarda en la hoja.',
+      drag: 'Arrastre para reordenar', saving: 'Guardando…', saved: 'Orden guardado en la hoja',
+      saveFailed: 'No se pudo guardar el nuevo orden. Se muestra la hoja como está.', orderChanged: 'Otra persona cambió la hoja. Se muestra la lista actualizada, intente de nuevo.',
+      notEditor: 'Solo quienes pueden editar la hoja pueden reordenar.', needsOnline: 'Para reordenar se necesita internet.'
     }
   };
   // Spanish names for the sheet's section titles. The Translations tab overrides these.
@@ -65,7 +74,9 @@
     closed: load('closed', {}),        // section title -> collapsed
     tab: load('tab', 'current') === 'log' ? 'log' : 'current',   // current | log
     state: 'idle',                     // idle | syncing | signin | not_shared | error
-    lastError: '', blockedEmail: '', query: ''
+    lastError: '', blockedEmail: '', query: '',
+    reorder: false,                    // Current tab shows drag handles and arrows
+    saving: false                      // a new order is on its way to the sheet
   };
   store('lang', S.lang);
 
@@ -150,7 +161,7 @@
       .some(function (v) { return v && String(v).toLowerCase().indexOf(q) >= 0; });
   }
 
-  function itemHtml(it, isLog) {
+  function itemHtml(it, isLog, ord) {
     var desc = trDesc(it), missing = desc === null;
     if (missing) desc = it.eng;
     var meta = [];
@@ -163,18 +174,39 @@
     var tags = '';
     if (it.parts && !isLog) tags += '<span class="tag parts">⏳ ' + esc(t('parts')) + '</span>';
     if (missing) tags += '<span class="tag tr" title="' + esc(t('needsTr')) + '">EN · ' + esc(t('needsTr')) + '</span>';
-    return '<li class="item' + (missing ? ' untranslated' : '') + '">' +
-      '<div class="desc">' + esc(desc) + '</div>' +
+    var body = '<div class="desc">' + esc(desc) + '</div>' +
       (tags ? '<div class="tags">' + tags + '</div>' : '') +
-      (meta.length ? '<div class="meta">' + meta.join('') + '</div>' : '') + '</li>';
+      (meta.length ? '<div class="meta">' + meta.join('') + '</div>' : '');
+    if (!ord) return '<li class="item' + (missing ? ' untranslated' : '') + '">' + body + '</li>';
+    // reorder mode: ord = { s: section index, i: index in the section, group: 'p' | 'n' }
+    return '<li class="item ord' + (missing ? ' untranslated' : '') + '" data-s="' + ord.s + '" data-i="' + ord.i + '" data-group="' + ord.group + '">' +
+      '<div class="body">' + body + '</div><div class="ctl">' +
+      '<span class="grip" role="button" aria-label="' + esc(t('drag')) + '" title="' + esc(t('drag')) + '">☰</span></div></li>';
   }
 
-  function sectionHtml(id, title, icon, items, isLog, extra) {
+  function sectionHtml(id, title, icon, items, isLog, extra, secIdx) {
     var closed = !S.query && S.closed[title];
+    var ord = !isLog && S.reorder;
     return '<details class="section" id="' + id + '"' + (closed ? '' : ' open') + ' data-title="' + esc(title) + '">' +
       '<summary><span class="icon">' + icon + '</span><span class="name">' + esc(isLog ? t('recent') : sectionName(title)) +
       '</span><span class="count">' + items.length + '</span></summary>' +
-      '<ul>' + items.map(function (it) { return itemHtml(it, isLog); }).join('') + '</ul>' + (extra || '') + '</details>';
+      '<ul>' + items.map(function (it, i) {
+        if (!ord) return itemHtml(it, isLog);
+        var g = function (x) { return x && x.parts ? 'p' : 'n'; };   // needs-parts items stay at the bottom, so each group moves on its own
+        return itemHtml(it, false, { s: secIdx, i: i, group: g(it) });
+      }).join('') + '</ul>' + (extra || '') + '</details>';
+  }
+
+  /** A section's items as shown: needs-parts last, otherwise sheet order. */
+  function shownItems(sec) {
+    return sec.items.map(function (it, j) { return { it: it, j: j }; })
+      .sort(function (a, b) { return (a.it.parts ? 1 : 0) - (b.it.parts ? 1 : 0) || a.j - b.j; })
+      .map(function (x) { return x.it; });
+  }
+  /** Reordering needs the script to say this person can edit, and row numbers to name the items. */
+  function canReorder() {
+    return !!(S.data && S.data.canEdit && (S.data.current || []).every(function (sec) {
+      return sec.items.every(function (it) { return it.row > 0; }); }));
   }
 
   function tabHtml(id, label, n) {
@@ -216,16 +248,15 @@
       return;
     }
 
+    if (S.reorder && (!canReorder() || S.tab !== 'current')) S.reorder = false;
+    $('#search').disabled = S.reorder;
     var html = '', chips = '', nCur = 0;
     (S.data.current || []).forEach(function (sec, i) {
-      var items = sec.items.filter(matches)
-        .map(function (it, j) { return { it: it, j: j }; })
-        .sort(function (a, b) { return (a.it.parts ? 1 : 0) - (b.it.parts ? 1 : 0) || a.j - b.j; })  // needs-parts last, else sheet order
-        .map(function (x) { return x.it; });
+      var items = shownItems(sec).filter(matches);
       if (!items.length) return;
       nCur += items.length;
       var id = 'sec-' + i;
-      html += sectionHtml(id, sec.title, sectionIcon(sec.title), items, false);
+      html += sectionHtml(id, sec.title, sectionIcon(sec.title), items, false, '', i);
       chips += '<a href="#' + id + '" class="chip">' + sectionIcon(sec.title) + ' ' + esc(sectionName(sec.title)) + '</a>';
     });
     var log = (S.data.log || []).filter(matches).map(function (it, i) { return { it: it, i: i, d: parseDate(it.done) }; });
@@ -241,6 +272,12 @@
       chips = '';
     }
     if (!(S.tab === 'log' ? log.length : nCur)) html = '<p class="msg">' + esc(t('nothing')) + '</p>';
+    if (S.tab === 'current' && canReorder() && nCur) {
+      html = '<div class="tools' + (S.reorder ? ' on' : '') + '">' +
+        (S.reorder ? '<span class="hint">' + esc(t('reorderHint')) + '</span>' : '') +
+        '<button type="button" class="btn small' + (S.reorder ? ' primary' : '') + '" data-act="reorder">' +
+        esc(S.reorder ? t('reorderDone') : '↕ ' + t('reorder')) + '</button></div>' + html;
+    }
     if (S.state === 'signin') html = '<div class="banner"><span>' + esc(t('stale') + ' ' + fmtTime(S.lastSync)) + '</span><div id="gbtn"></div></div>' + html;
     main.innerHTML = html;
     jump.innerHTML = chips;
@@ -250,7 +287,8 @@
 
   function renderSync() {
     var b = $('#syncBtn'), txt, cls = 'pill';
-    if (S.state === 'syncing') { txt = t('updating'); cls += ' busy'; }
+    if (S.saving) { txt = t('saving'); cls += ' busy'; }
+    else if (S.state === 'syncing') { txt = t('updating'); cls += ' busy'; }
     else if (!S.data) { txt = ''; }
     else if (!online()) { txt = t('offline') + ' ' + fmtTime(S.lastSync); cls += ' warn'; }
     else if (S.state === 'error') { txt = t('error') + ' · ' + ago(S.lastSync); cls += ' warn'; }
@@ -308,9 +346,10 @@
   };
 
   // ---------- loading ----------
-  var inflight = null;
+  var inflight = null, refreshAfterSave = false;
   function refresh(force) {
     if (!CFG.scriptUrl) return null;
+    if (S.saving) { refreshAfterSave = true; return null; }   // a refresh now could undo an order that isn't saved yet
     if (inflight) return force ? inflight.then(function () { return refresh(force); }) : inflight;
     if (!online()) { render(); return null; }
     if (!signedIn()) { S.state = 'signin'; render(); askSignIn(); return null; }
@@ -324,14 +363,11 @@
       .then(function (r) { return r.json(); })
       .then(function (res) {
         if (res.ok) {
-          S.data = { current: res.current || [], log: res.log || [], translations: res.translations || [], sheetUrl: res.sheetUrl || '' };
+          S.data = { current: res.current || [], log: res.log || [], translations: res.translations || [], sheetUrl: res.sheetUrl || '',
+            canEdit: !!res.canEdit };
           S.lastSync = Date.now(); S.state = 'idle'; S.lastError = '';
           store('data', S.data); store('lastSync', S.lastSync);
-          if (res.session && res.session.t) {   // renewed on every refresh, so active phones stay signed in
-            S.session = { t: res.session.t, exp: res.session.exp, email: String(res.session.email || '').toLowerCase() };
-            store('session', S.session);
-            S.token = null; store('token', null);   // no longer needed
-          }
+          keepSession(res);
           buildTr();
           if (force) toast(t('updated'));
         } else if (res.code === 'not_shared') {
@@ -351,6 +387,91 @@
     return inflight;
   }
 
+  function keepSession(res) {
+    if (res.session && res.session.t) {   // renewed on every answer, so active phones stay signed in
+      S.session = { t: res.session.t, exp: res.session.exp, email: String(res.session.email || '').toLowerCase() };
+      store('session', S.session);
+      S.token = null; store('token', null);   // no longer needed
+    }
+  }
+
+  // ---------- reordering ----------
+  // Each change is shown at once and saved in the background, one section at a time.
+  // The script moves the real rows in the Current tab and answers with their new row numbers.
+  var dirty = [];   // section indexes waiting to be saved
+  function moveItem(si, from, to) {
+    var sec = S.data.current[si]; if (!sec || from === to) return;
+    var list = shownItems(sec);
+    var it = list.splice(from, 1)[0]; list.splice(to, 0, it);
+    sec.items = list;
+    store('data', S.data);
+    if (dirty.indexOf(si) < 0) dirty.push(si);
+    render();
+    saveNext();
+  }
+  function saveNext() {
+    if (S.saving) return;
+    if (!dirty.length) { if (refreshAfterSave) { refreshAfterSave = false; refresh(); } return; }
+    if (!online()) { dirty = []; toast(t('needsOnline')); refresh(); return; }
+    if (!signedIn()) { dirty = []; refresh(); return; }
+    var si = dirty.shift(), sec = S.data.current[si], sent = sec.items.slice();
+    var body = { action: 'reorder', title: sec.title, titleRow: sec.row || 0,
+      order: sent.map(function (it) { return { row: it.row, eng: it.eng }; }) };
+    if (tokenValid()) body.idToken = S.token.t; else body.session = S.session.t;
+    S.saving = true; renderSync();
+    var fail = null;
+    fetch(CFG.scriptUrl, { method: 'POST', redirect: 'follow', cache: 'no-store',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(body) })
+      .then(function (r) { return r.json(); })
+      .then(function (res) {
+        if (!res.ok) { fail = res.code === 'changed' ? t('orderChanged') : res.code === 'not_editor' ? t('notEditor') : t('saveFailed'); return; }
+        keepSession(res);
+        (res.rows || []).forEach(function (r, k) { if (sent[k]) sent[k].row = r; });   // the same objects, even if moved again since
+        if (!dirty.length && res.current) {      // nothing else waiting: take the sheet's own view
+          S.data.current = res.current; S.lastSync = Date.now(); store('lastSync', S.lastSync);
+        }
+        store('data', S.data);
+        if (!dirty.length) toast(t('saved'));
+      })
+      .catch(function () { fail = t('saveFailed'); })
+      .then(function () {
+        S.saving = false;
+        if (fail) { dirty = []; refreshAfterSave = false; toast(fail); refresh(); return; }   // show the sheet as it is now
+        render(); saveNext();
+      });
+  }
+
+  // Drag by the ☰ handle (pointer events, so it works with a finger on iPhone and a mouse alike).
+  var drag = null;
+  document.addEventListener('pointerdown', function (e) {
+    var g = e.target.closest('.item.ord .grip'); if (!g) return;
+    var li = g.closest('.item');
+    e.preventDefault();
+    drag = { li: li, ul: li.parentNode, y0: e.clientY, top0: li.offsetTop, from: Number(li.dataset.i), id: e.pointerId };
+    try { g.setPointerCapture(e.pointerId); } catch (err) { /* old browser */ }
+    li.classList.add('dragging');
+  });
+  document.addEventListener('pointermove', function (e) {
+    if (!drag || e.pointerId !== drag.id) return;
+    e.preventDefault();
+    var li = drag.li, grp = li.dataset.group, y = e.clientY;
+    var prev = li.previousElementSibling, next = li.nextElementSibling;
+    var mid = function (el) { var r = el.getBoundingClientRect(); return r.top + r.height / 2; };
+    if (prev && prev.dataset.group === grp && y < mid(prev)) drag.ul.insertBefore(li, prev);
+    else if (next && next.dataset.group === grp && y > mid(next)) drag.ul.insertBefore(next, li);
+    li.style.transform = 'translateY(' + (y - drag.y0 - (li.offsetTop - drag.top0)) + 'px)';
+    if (y < 170) window.scrollBy(0, -8); else if (y > window.innerHeight - 50) window.scrollBy(0, 8);
+  }, { passive: false });
+  function endDrag(e) {
+    if (!drag || e.pointerId !== drag.id) return;
+    var d = drag; drag = null;
+    d.li.classList.remove('dragging'); d.li.style.transform = '';
+    var to = Array.prototype.indexOf.call(d.ul.children, d.li);
+    if (to >= 0 && d.li.isConnected && to !== d.from) moveItem(Number(d.li.dataset.s), d.from, to);   // list redrawn mid-drag: ignore
+  }
+  document.addEventListener('pointerup', endDrag);
+  document.addEventListener('pointercancel', endDrag);
+
   function signOut() {
     if (gis()) google.accounts.id.disableAutoSelect();
     S.token = null; S.session = null; S.data = null; S.lastSync = 0; S.state = 'signin';
@@ -366,6 +487,12 @@
     if (tb) { S.tab = tb.dataset.tab; store('tab', S.tab); render(); window.scrollTo(0, 0); return; }
     var a = e.target.closest('[data-act]'); if (!a) return;
     var act = a.dataset.act;
+    if (act === 'reorder') {
+      if (!S.reorder && !online()) { toast(t('needsOnline')); return; }
+      S.reorder = !S.reorder;
+      if (S.reorder) { S.query = ''; $('#search').value = ''; }
+      render(); return;
+    }
     if (act === 'switch') { signOut(); askSignIn(); }
     else if (act === 'refresh') { $('#acct').close(); refresh(true); }
     else if (act === 'signout') { $('#acct').close(); signOut(); }
@@ -398,5 +525,5 @@
   if (signedIn()) refresh();
   else if (gis()) window.__maGisReady();
 
-  window.__ma = { refresh: refresh, state: function () { return S; }, version: VERSION };
+  window.__ma = { refresh: refresh, state: function () { return S; }, version: VERSION, saving: function () { return S.saving || dirty.length > 0; } };
 })();
