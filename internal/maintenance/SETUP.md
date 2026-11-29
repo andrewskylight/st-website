@@ -37,8 +37,8 @@ You need to be signed in as the sheet's owner (andrew@sailtomorrow.com) for step
    - Who has access: **Anyone**
    → **Deploy** → copy the **Web app URL** (ends in `/exec`).
 
-> If you later change the script, use **Deploy → Manage deployments → Edit → New version**
-> so the URL stays the same.
+> To update the script later, use `node deploy.js` (see "Updating the script" below).
+> By hand: **Deploy → Manage deployments → Edit → New version**, so the URL stays the same.
 
 "Anyone" only means the URL can be called. The script answers only signed-in people the sheet is shared with.
 
@@ -76,15 +76,51 @@ Commit and push. After a minute the app is at <https://sailtomorrow.com/internal
 - Sharing with a Google Group doesn't count. The script sees individual people only.
 
 ## Updating the script
-When `gas/MaintenanceApp.gs` changes: open the sheet's **Extensions → Apps Script**, replace the contents of
-the `MaintenanceApp` file with the new version (keep your Client ID on the `MA_CLIENT_ID` line), **Save**,
-run **maSetup** once (approve if Google asks), then **Deploy → Manage deployments → Edit → Version: New version → Deploy**.
+When `gas/MaintenanceApp.gs` changes, deploy it from your computer with one command
+(from the `internal/maintenance/gas` folder):
+```
+node deploy.js
+```
+It puts the new code into the sheet's Apps Script project (with your Client ID from `config.js` filled in),
+makes a new version and moves the existing web app deployment to it, so the URL stays the same.
+Only the `MaintenanceApp` file is replaced; any other script files in the sheet are left alone.
+Afterwards it calls the web app to check it answers.
+
+Other commands: `node deploy.js --dry-run` (show what would change), `node deploy.js status`
+(deployed version and recent versions), `node deploy.js rollback 12` (go back to version 12).
+
+**maSetup** no longer needs running after each update. It's only needed when the script starts using a new kind
+of Google permission (for example reading Gmail). If that happens the check after deploying says so: open
+**Extensions → Apps Script**, pick **maSetup → Run** and approve.
+
+### One-time setup for `deploy.js` (about 10 minutes)
+Signed in as the sheet's owner (andrew@sailtomorrow.com), and using the same Google Cloud project as step 1:
+1. Turn on the Apps Script API for your account: <https://script.google.com/home/usersettings> →
+   **Google Apps Script API → On**.
+2. Enable it in the Cloud project: <https://console.cloud.google.com/apis/library/script.googleapis.com> → **Enable**.
+3. **APIs & Services → Credentials → Create credentials → OAuth client ID** → Application type **Desktop app**,
+   name `Maintenance deploy` → **Create** → **Download JSON**. Save that file as
+   `%USERPROFILE%\.st-maintenance-deploy\client.json` (on a Mac: `~/.st-maintenance-deploy/client.json`).
+   Keep it out of the repo.
+4. Find the script ID: in the sheet, **Extensions → Apps Script → Project Settings** (gear) → copy **Script ID**.
+5. In `internal/maintenance/gas` run:
+   ```
+   node deploy.js login
+   node deploy.js --script-id <the script ID> --dry-run
+   ```
+   `login` opens your browser. Pick the owner account. Google shows "Google hasn't verified this app" because it's
+   your own tool: **Advanced → Go to Phoenix Maintenance (unsafe) → Continue**. You stay signed in from then on.
+   The script ID is saved in `gas/deploy.json`; commit it (it isn't a secret).
+
+The very first deployment (step 2 above) is still done by hand, because it creates the `/exec` URL
+that `config.js` points at. `deploy.js` updates that same deployment from then on.
 
 ## Tests (for development)
 ```
 npm install -g playwright && npx playwright install chromium
 node test/server.js &      # app on :8081, fake Apps Script on :8091
 node test/e2e.js
+node test/deploy-test.js   # deploy.js against a fake Apps Script API
 ```
 `test/sheet.json` is a copy of the sheet's layout. `test/fakegas.js` runs `MaintenanceApp.gs` unchanged in Node,
 with Google sign-in stubbed.
