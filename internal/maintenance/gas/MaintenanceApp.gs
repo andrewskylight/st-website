@@ -13,6 +13,12 @@
  * Who can read: exactly the people the sheet is shared with (owner, editors,
  * commenters, viewers). Manage that with the sheet's Share button.
  *
+ * Staying signed in: a Google sign-in only lasts 1 hour, so after checking it
+ * once the script hands the phone its own signed "session" that lasts
+ * MA_SESSION_DAYS and is renewed on every use. The share list is still checked
+ * on every request, so removing someone from the sheet still locks them out.
+ * To sign out every phone at once, run `maSignOutEveryone` from the editor.
+ *
  * Sheet format (kept as is):
  *   Current — row 1 = headers. A row with text in column A and no Desc-ENG is a
  *             section title ("Monitor", "Current Items" ...). Rows below it are items.
@@ -40,17 +46,19 @@ var MA_COLUMNS = {
 };
 
 var MA_CACHE_SECONDS = 300;   // how long the share list and checked sign-ins are remembered
+var MA_SESSION_DAYS = 30;     // a phone stays signed in this long after its last refresh
 
 // ---------- web endpoint ----------
 
 function doGet(e) {
   return maHandle_(function () {
     var p = (e && e.parameter) || {};
-    var user = maCheckUser_(p.idToken);
+    var user = maCheckUser_(p.idToken, p.session);
     var ss = SpreadsheetApp.getActiveSpreadsheet();
     return {
       ok: true,
       user: user,
+      session: maNewSession_(user),
       sheetUrl: ss.getUrl(),
       current: maReadCurrent_(),
       log: maReadLog_(),
@@ -66,14 +74,33 @@ function doGet(e) {
 function maSetup() {
   if (!MA_CLIENT_ID || MA_CLIENT_ID.indexOf('PASTE') === 0) throw new Error('Paste the client ID into MA_CLIENT_ID first');
   var list = maShareList_(true);
+  maSessionKey_();
   maReadCurrent_(); maReadLog_(); maReadTranslations_();
   Logger.log('Setup OK. People who can use the app: ' + list.join(', '));
   return list;
 }
 
+/** Run from the editor to sign out every phone (each one then needs Google sign-in again). */
+function maSignOutEveryone() {
+  PropertiesService.getScriptProperties().deleteProperty('MA_SESSION_KEY');
+  maSessionKey_();
+  Logger.log('Done. Every phone has to sign in again.');
+}
+
 // ---------- access ----------
 
-function maCheckUser_(idToken) {
+/** Checks a Google sign-in (idToken) or one of our own sessions, then the share list. */
+function maCheckUser_(idToken, session) {
+  var who = session ? maReadSession_(session) : maReadIdToken_(idToken);
+  var email = who.email;
+  var list = maShareList_(false);
+  var key = maNormEmail_(email);
+  var allowed = list.some(function (x) { return maNormEmail_(x) === key; });
+  if (!allowed) throw maErr_('not_shared', 'The sheet is not shared with ' + email, { email: email });
+  return who;
+}
+
+function maReadIdToken_(idToken) {
   if (!idToken) throw maErr_('signin', 'Sign in required');
   var cache = CacheService.getScriptCache();
   var tk = 'tok:' + maHash_(idToken);
@@ -89,13 +116,47 @@ function maCheckUser_(idToken) {
   if (String(info.email_verified) !== 'true') throw maErr_('signin', 'Email not verified');
   if (Number(info.exp) * 1000 < Date.now()) throw maErr_('signin', 'Sign-in expired');
   if (!hit) cache.put(tk, JSON.stringify(info), MA_CACHE_SECONDS);
+  return { email: String(info.email || '').toLowerCase(), name: info.name || '', picture: info.picture || '' };
+}
 
-  var email = String(info.email || '').toLowerCase();
-  var list = maShareList_(false);
-  var key = maNormEmail_(email);
-  var allowed = list.some(function (x) { return maNormEmail_(x) === key; });
-  if (!allowed) throw maErr_('not_shared', 'The sheet is not shared with ' + email, { email: email });
-  return { email: email, name: info.name || '', picture: info.picture || '' };
+// ---------- sessions ----------
+// A session is "<base64 JSON {e, n, exp}>.<base64 HMAC-SHA256 of that>", signed with a random
+// key kept in Script Properties. Only this script can make one, and it can't be altered.
+
+function maSessionKey_() {
+  var props = PropertiesService.getScriptProperties();
+  var k = props.getProperty('MA_SESSION_KEY');
+  if (!k) {
+    var lock = LockService.getScriptLock();
+    lock.waitLock(10000);
+    try {
+      k = props.getProperty('MA_SESSION_KEY');
+      if (!k) { k = Utilities.getUuid() + Utilities.getUuid(); props.setProperty('MA_SESSION_KEY', k); }
+    } finally { lock.releaseLock(); }
+  }
+  return k;
+}
+
+function maSign_(body) {
+  return Utilities.base64EncodeWebSafe(Utilities.computeHmacSha256Signature(body, maSessionKey_())).replace(/=+$/, '');
+}
+
+function maNewSession_(user) {
+  var exp = Math.floor(Date.now() / 1000) + MA_SESSION_DAYS * 86400;
+  var body = Utilities.base64EncodeWebSafe(JSON.stringify({ e: user.email, n: user.name || '', exp: exp })).replace(/=+$/, '');
+  return { t: body + '.' + maSign_(body), exp: exp, email: user.email };
+}
+
+function maReadSession_(t) {
+  var parts = String(t).split('.');
+  if (parts.length !== 2 || !parts[0] || maSign_(parts[0]) !== parts[1]) throw maErr_('signin', 'Sign-in expired');
+  var p;
+  try {
+    var b = parts[0]; while (b.length % 4) b += '=';
+    p = JSON.parse(Utilities.newBlob(Utilities.base64DecodeWebSafe(b)).getDataAsString());
+  } catch (err) { throw maErr_('signin', 'Sign-in expired'); }
+  if (!p || !p.e || Number(p.exp) * 1000 < Date.now()) throw maErr_('signin', 'Sign-in expired');
+  return { email: String(p.e).toLowerCase(), name: p.n || '', picture: '' };
 }
 
 /** Owner + editors + commenters/viewers of this spreadsheet, lower-case. Cached for a few minutes. */

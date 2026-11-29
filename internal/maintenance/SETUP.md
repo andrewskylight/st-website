@@ -68,7 +68,17 @@ Commit and push. After a minute the app is at <https://sailtomorrow.com/internal
   shows "not shared", and the copy on their phone is deleted.
 - Columns are found by their header names (System, Component, Loc, Desc-ENG, Date-Add, Date-Comp, Ppl or People,
   Parts?, Desc-SPA). Adding columns or moving them is safe. Keep the tab names Current, Log and Translations.
+- **Staying signed in:** a Google sign-in lasts only 1 hour, so the script gives each phone its own sign-in
+  that lasts **30 days** and is renewed every time the app refreshes. A phone that opens the app at least
+  once a month never has to sign in again. Change `MA_SESSION_DAYS` in the script to make it longer or shorter.
+  Removing someone from the Share list still locks them out within about 5 minutes.
+  To sign out every phone at once (say a phone is lost), run **maSignOutEveryone** in the Apps Script editor.
 - Sharing with a Google Group doesn't count. The script sees individual people only.
+
+## Updating the script
+When `gas/MaintenanceApp.gs` changes: open the sheet's **Extensions → Apps Script**, replace the contents of
+the `MaintenanceApp` file with the new version (keep your Client ID on the `MA_CLIENT_ID` line), **Save**,
+run **maSetup** once (approve if Google asks), then **Deploy → Manage deployments → Edit → Version: New version → Deploy**.
 
 ## Tests (for development)
 ```

@@ -33,6 +33,8 @@ http.createServer((req, res) => {
       gas.share.viewers = gas.share.viewers.filter(x => x !== m); gas.share.editors = gas.share.editors.filter(x => x !== m);
       gas.cache.clear();
     }
+    if (u.searchParams.has('days')) gas.clock.skew = Number(u.searchParams.get('days')) * 86400000;   // move the script's clock
+    if (u.searchParams.has('signoutall')) gas.ctx.maSignOutEveryone();
     if (u.searchParams.has('share')) { gas.share.viewers.push(u.searchParams.get('share')); gas.cache.clear(); }
     if (u.searchParams.has('cell')) {   // simulate a sheet edit: [tab,row,col,value] (1-based)
       const [tab, r, c, v] = JSON.parse(u.searchParams.get('cell'));

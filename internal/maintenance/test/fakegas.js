@@ -29,7 +29,11 @@ function load(sheetJson, gsPath) {
   const tabs = JSON.parse(fs.readFileSync(sheetJson, 'utf8'));
   const sheets = {}; for (const k in tabs) sheets[k] = makeSheet(k, tabs[k]);
   const share = { owner: 'andrew@sailtomorrow.com', editors: ['dave@example.com'], viewers: ['hector.crew@gmail.com'] };
-  const cache = new Map();
+  const cache = new Map(), props = new Map();
+  const clock = { skew: 0 };   // ms added to the script's clock (to test expiry)
+  const FDate = { now: () => Date.now() + clock.skew };
+  const bytes = buf => Array.from(buf).map(b => b > 127 ? b - 256 : b);
+  const buf = x => Array.isArray(x) ? Buffer.from(x.map(b => (b + 256) % 256)) : Buffer.from(String(x), 'utf8');
   const ss = {
     getSheetByName: n => sheets[n] || null, getId: () => 'sheet-id',
     getUrl: () => 'https://docs.google.com/spreadsheets/d/sheet-id/edit'
@@ -47,18 +51,26 @@ function load(sheetJson, gsPath) {
       const ok = info && !info.bad;
       return { getResponseCode: () => ok ? 200 : 400, getContentText: () => JSON.stringify(ok ? { ...info, email_verified: String(info.email_verified) } : { error: 'invalid_token' }) };
     } },
+    PropertiesService: { getScriptProperties: () => ({
+      getProperty: k => props.has(k) ? props.get(k) : null, setProperty: (k, v) => props.set(k, String(v)), deleteProperty: k => props.delete(k) }) },
+    LockService: { getScriptLock: () => ({ waitLock: () => {}, releaseLock: () => {} }) },
     Utilities: {
       DigestAlgorithm: { SHA_256: 'sha256' },
-      computeDigest: (alg, s) => Array.from(crypto.createHash('sha256').update(s).digest()).map(b => b > 127 ? b - 256 : b)
+      computeDigest: (alg, s) => bytes(crypto.createHash('sha256').update(s).digest()),
+      computeHmacSha256Signature: (v, k) => bytes(crypto.createHmac('sha256', buf(k)).update(buf(v)).digest()),
+      base64EncodeWebSafe: x => buf(x).toString('base64').replace(/\+/g, '-').replace(/\//g, '_'),
+      base64DecodeWebSafe: s => { if (!/^[A-Za-z0-9_=-]*$/.test(s)) throw new Error('Could not decode string.'); return bytes(Buffer.from(s, 'base64url')); },
+      newBlob: b => ({ getDataAsString: () => buf(b).toString('utf8') }),
+      getUuid: () => crypto.randomUUID()
     },
     ContentService: { MimeType: { JSON: 'json' }, createTextOutput: s => ({ text: s, setMimeType() { return this; } }) },
     Logger: { log: () => {} },
-    JSON, String, Number, Date, Math, Object, Error, Array
+    JSON, String, Number, Date: FDate, Math, Object, Error, Array
   };
   vm.createContext(ctx);
   const src = fs.readFileSync(gsPath, 'utf8').replace(/var MA_CLIENT_ID = '[^']*';/, "var MA_CLIENT_ID = '" + CLIENT_ID + "';");
   vm.runInContext(src, ctx);
-  return { ctx, sheets, share, cache };
+  return { ctx, sheets, share, cache, props, clock };
 }
 
 module.exports = { load, makeToken, CLIENT_ID };
