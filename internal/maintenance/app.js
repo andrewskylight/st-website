@@ -4,7 +4,7 @@
 (function () {
   'use strict';
 
-  var VERSION = '1.0.0';
+  var VERSION = '1.1.0';
   var CFG = window.MA_CONFIG || {};
 
   // ---------- text ----------
@@ -21,7 +21,7 @@
       notSetUp: 'The app is not set up yet. See SETUP.md in internal/maintenance.',
       error: 'Could not update', recent: 'Recently Repaired', parts: 'needs parts', needsTr: 'needs translation',
       added: 'added', done: 'done', items: 'items', nothing: 'No items match.', other: 'Other',
-      showAll: 'Show all ({n})', version: 'Version'
+      tabCurrent: 'Current Items', tabLog: 'Log', version: 'Version'
     },
     es: {
       title: 'Mantenimiento', search: 'Buscar…', signIn: 'Inicie sesión para ver la lista de mantenimiento',
@@ -35,7 +35,7 @@
       notSetUp: 'La app todavía no está configurada. Vea SETUP.md en internal/maintenance.',
       error: 'No se pudo actualizar', recent: 'Reparaciones recientes', parts: 'faltan piezas', needsTr: 'falta traducción',
       added: 'agregado', done: 'hecho', items: 'artículos', nothing: 'Ningún artículo coincide.', other: 'Otros',
-      showAll: 'Ver todo ({n})', version: 'Versión'
+      tabCurrent: 'Artículos actuales', tabLog: 'Registro', version: 'Versión'
     }
   };
   // Spanish names for the sheet's section titles. The Translations tab overrides these.
@@ -49,7 +49,6 @@
     [/monitor/i, '🧐'], [/current/i, '🔧'], [/no tour/i, '⛵'], [/upholster/i, '☂️'], [/capture/i, '📋'],
     [/waiting/i, '⏳'], [/idea/i, '💡'], [/restock/i, '🔁'], [/recent|repaired|log/i, '✅']
   ];
-  var RECENT_SHOWN = 15;
 
   // ---------- storage ----------
   function load(k, d) { try { var v = localStorage.getItem('ma.' + k); return v === null ? d : JSON.parse(v); } catch (e) { return d; } }
@@ -63,7 +62,7 @@
     lang: urlLang === 'es' || urlLang === 'en' ? urlLang
       : load('lang', (navigator.language || 'en').slice(0, 2) === 'es' ? 'es' : 'en'),
     closed: load('closed', {}),        // section title -> collapsed
-    showAllRecent: false,
+    tab: load('tab', 'current') === 'log' ? 'log' : 'current',   // current | log
     state: 'idle',                     // idle | syncing | signin | not_shared | error
     lastError: '', blockedEmail: '', query: ''
   };
@@ -177,6 +176,12 @@
       '<ul>' + items.map(function (it) { return itemHtml(it, isLog); }).join('') + '</ul>' + (extra || '') + '</details>';
   }
 
+  function tabHtml(id, label, n) {
+    var on = S.tab === id;
+    return '<button type="button" role="tab" class="tab' + (on ? ' on' : '') + '" aria-selected="' + on + '" data-tab="' + id + '">' +
+      esc(label) + ' <span class="count">' + n + '</span></button>';
+  }
+
   function render() {
     document.documentElement.lang = S.lang;
     document.title = t('title') + ' | Phoenix Internal';
@@ -186,9 +191,10 @@
     renderSync();
     var main = $('#main'), jump = $('#jump');
 
+    if (!S.data) $('#tabs').innerHTML = '';
     if (!CFG.clientId || !CFG.scriptUrl) { jump.innerHTML = ''; main.innerHTML = '<p class="msg">' + esc(t('notSetUp')) + '</p>'; return; }
     if (S.state === 'not_shared') {
-      jump.innerHTML = '';
+      jump.innerHTML = ''; $('#tabs').innerHTML = '';
       main.innerHTML = '<div class="msg card"><p><strong>' + esc(t('notShared').replace('{e}', S.blockedEmail)) + '</strong></p>' +
         '<p>' + esc(t('notSharedHint')) + '</p><div id="gbtn"></div>' +
         '<p><button type="button" class="btn" data-act="switch">' + esc(t('otherAccount')) + '</button></p></div>';
@@ -209,14 +215,14 @@
       return;
     }
 
-    var html = '', chips = '', shown = 0;
+    var html = '', chips = '', nCur = 0;
     (S.data.current || []).forEach(function (sec, i) {
       var items = sec.items.filter(matches)
         .map(function (it, j) { return { it: it, j: j }; })
         .sort(function (a, b) { return (a.it.parts ? 1 : 0) - (b.it.parts ? 1 : 0) || a.j - b.j; })  // needs-parts last, else sheet order
         .map(function (x) { return x.it; });
       if (!items.length) return;
-      shown += items.length;
+      nCur += items.length;
       var id = 'sec-' + i;
       html += sectionHtml(id, sec.title, sectionIcon(sec.title), items, false);
       chips += '<a href="#' + id + '" class="chip">' + sectionIcon(sec.title) + ' ' + esc(sectionName(sec.title)) + '</a>';
@@ -227,17 +233,17 @@
       if (a.d) return -1; if (b.d) return 1; return a.i - b.i;
     });
     log = log.map(function (x) { return x.it; });
-    if (log.length) {
-      shown += log.length;
-      var cut = !S.query && !S.showAllRecent && log.length > RECENT_SHOWN;
-      var more = cut ? '<button type="button" class="btn more" data-act="allRecent">' + esc(t('showAll').replace('{n}', log.length)) + '</button>' : '';
-      html += sectionHtml('recent', 'Recently Repaired', '✅', cut ? log.slice(0, RECENT_SHOWN) : log, true, more);
-      chips += '<a href="#recent" class="chip">✅ ' + esc(t('recent')) + '</a>';
+    $('#tabs').innerHTML = tabHtml('current', t('tabCurrent'), nCur) + tabHtml('log', t('tabLog'), log.length);
+    if (S.tab === 'log') {
+      html = log.length ? '<div class="section log" id="log"><ul>' +
+        log.map(function (it) { return itemHtml(it, true); }).join('') + '</ul></div>' : '';
+      chips = '';
     }
-    if (!shown) html = '<p class="msg">' + esc(t('nothing')) + '</p>';
+    if (!(S.tab === 'log' ? log.length : nCur)) html = '<p class="msg">' + esc(t('nothing')) + '</p>';
     if (S.state === 'signin') html = '<div class="banner"><span>' + esc(t('stale') + ' ' + fmtTime(S.lastSync)) + '</span><div id="gbtn"></div></div>' + html;
     main.innerHTML = html;
     jump.innerHTML = chips;
+    jump.hidden = !chips;
     if (S.state === 'signin') renderButton();
   }
 
@@ -339,10 +345,11 @@
   document.addEventListener('click', function (e) {
     var b = e.target.closest('[data-lang]');
     if (b) { S.lang = b.dataset.lang; store('lang', S.lang); render(); return; }
+    var tb = e.target.closest('[data-tab]');
+    if (tb) { S.tab = tb.dataset.tab; store('tab', S.tab); render(); window.scrollTo(0, 0); return; }
     var a = e.target.closest('[data-act]'); if (!a) return;
     var act = a.dataset.act;
-    if (act === 'allRecent') { S.showAllRecent = true; render(); }
-    else if (act === 'switch') { signOut(); askSignIn(); }
+    if (act === 'switch') { signOut(); askSignIn(); }
     else if (act === 'refresh') { $('#acct').close(); refresh(true); }
     else if (act === 'signout') { $('#acct').close(); signOut(); }
     else if (act === 'close') $('#acct').close();

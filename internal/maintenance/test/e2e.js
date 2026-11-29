@@ -47,37 +47,45 @@ async function newPhone(browser, tokens) {
   await a.click('.fakeG');
   await a.waitForSelector('.section');
   const titles = await a.$$eval('.section .name', l => l.map(x => x.textContent));
-  ok(titles.join('|') === 'Monitor|Current Items|No Tour Day|Upholstery (Bertha)|Capture|Ideas|Restock Parts|Recently Repaired',
-    'sections follow the sheet order: ' + titles.join(' | '));
+  const tabs = await a.$$eval('#tabs .tab', l => l.map(x => x.textContent));
+  ok(tabs.join('|') === 'Current Items 20|Log 34', 'two tabs with item counts: ' + tabs.join(' | '));
+  ok(await a.locator('#tabs .tab.on').getAttribute('data-tab') === 'current', 'opens on Current Items');
+  ok(titles.join('|') === 'Monitor|Current Items|No Tour Day|Upholstery (Bertha)|Capture|Ideas|Restock Parts',
+    'Current Items tab has the sheet sections in order: ' + titles.join(' | '));
+  ok(await a.locator('#log').count() === 0, 'no Log items on the Current Items tab');
   const counts = await a.$$eval('.section .count', l => l.map(x => x.textContent));
-  ok(counts.slice(0, 7).join(',') === '1,5,1,2,4,1,6', 'items per section match the sheet: ' + counts.join(','));
+  ok(counts.join(',') === '1,5,1,2,4,1,6', 'items per section match the sheet: ' + counts.join(','));
   ok(await a.locator('.item', { hasText: 'Replace hatch frame' }).locator('.tag.parts').count() === 1, 'Parts? = y shows "needs parts"');
-  const partsOrder = await a.$$eval('.section:not(#recent)', secs => secs.map(s =>
+  const partsOrder = await a.$$eval('.section', secs => secs.map(s =>
     [...s.querySelectorAll('.item')].map(i => i.querySelector('.tag.parts') ? 'P' : '-').join('')));
   ok(partsOrder.every(o => !/P-/.test(o)) && partsOrder.some(o => /-P/.test(o)), 'needs-parts items sit at the bottom of each section: ' + partsOrder.join(' '));
-  ok(await a.locator('#jump .chip').count() === 8, 'jump bar has a chip per section');
+  ok(await a.locator('#jump .chip').count() === 7, 'jump bar has a chip per section');
   ok(await a.locator('.tag.tr').count() === 0, 'no translation marks in English');
   await a.screenshot({ path: path.join(shots, '2-list-en.png') });
   await a.screenshot({ path: path.join(shots, '2b-list-en-full.png'), fullPage: true });
 
-  // 2. Recently Repaired: newest first, 15 then "show all"
-  const firstDone = await a.locator('#recent .item .desc').first().textContent();
-  ok(firstDone === 'Replace motherboard', 'Recently Repaired starts with the newest: ' + firstDone);
-  ok(await a.locator('#recent .item').count() === 15, 'Recently Repaired shows 15 at first');
-  await a.click('[data-act=allRecent]');
-  ok(await a.locator('#recent .item').count() === 34, 'show all lists the whole Log (34)');
+  // 2. Log tab: every Log item, newest first
+  await a.click('[data-tab=log]');
+  const firstDone = await a.locator('#log .item .desc').first().textContent();
+  ok(firstDone === 'Replace motherboard', 'Log starts with the newest: ' + firstDone);
+  ok(await a.locator('#log .item').count() === 34 && await a.locator('.item').count() === 34, 'Log tab lists the whole Log (34) and nothing else');
+  ok(await a.locator('#jump').isHidden(), 'no section jump bar on the Log tab');
+  await a.screenshot({ path: path.join(shots, '2c-log-en.png') });
 
   // 3. Spanish
   await a.click('[data-lang=es]');
+  const tabsEs = await a.$$eval('#tabs .tab', l => l.map(x => x.textContent));
+  ok(tabsEs.join('|') === 'Artículos actuales 20|Registro 34', 'tabs in Spanish: ' + tabsEs.join(' | '));
+  const alt = await a.locator('#log .item', { hasText: 'alternador' }).count();
+  ok(alt === 1, 'Log items use their Desc-SPA');
+  ok(await a.locator('#log .item.untranslated').count() === 1, 'the one Log row without Spanish is marked');
+  await a.click('[data-tab=current]');
   const titlesEs = await a.$$eval('.section .name', l => l.map(x => x.textContent));
-  ok(titlesEs[0] === 'Monitoreo' && titlesEs[1] === 'Artículos actuales' && titlesEs[7] === 'Reparaciones recientes',
+  ok(titlesEs[0] === 'Monitoreo' && titlesEs[1] === 'Artículos actuales',
     'section titles in Spanish: ' + titlesEs.join(' | '));
   const mon = await a.locator('#sec-0 .item .what').textContent();
   ok(mon === 'Sentina · Aire acondicionado', 'System and Component come from the Translations tab: ' + mon);
   ok(await a.locator('#sec-1 .item.untranslated').count() === 5, 'items without Desc-SPA show English with a mark');
-  const alt = await a.locator('#recent .item', { hasText: 'alternador' }).count();
-  ok(alt === 1, 'Log items use their Desc-SPA');
-  ok(await a.locator('#recent .item.untranslated').count() === 1, 'the one Log row without Spanish is marked');
   await a.screenshot({ path: path.join(shots, '3-list-es.png') });
   await a.click('[data-lang=en]');
 
@@ -85,6 +93,7 @@ async function newPhone(browser, tokens) {
   await a.fill('#search', 'trampoline');
   const found = await a.$$eval('.item .desc', l => l.map(x => x.textContent));
   ok(found.length === 3 && found.every(d => /trampoline|grommets/i.test(d)), 'search filters across sections: ' + found.length);
+  ok(await a.locator('[data-tab=log] .count').textContent() === '0', 'tab counts follow the search');
   await a.fill('#search', '');
 
   // 5. collapse a section; it stays collapsed after reload
@@ -92,6 +101,10 @@ async function newPhone(browser, tokens) {
   await a.reload(); await a.waitForSelector('.section');
   ok(!(await a.$eval('#sec-6', d => d.open)), 'collapsed section stays collapsed');
   await a.click('#sec-6 > summary');
+  await a.click('[data-tab=log]');
+  await a.reload(); await a.waitForSelector('#log');
+  ok(await a.locator('#tabs .tab.on').getAttribute('data-tab') === 'log', 'chosen tab is remembered');
+  await a.click('[data-tab=current]');
 
   // 6. offline: opens from the phone's copy
   await a.waitForFunction(() => navigator.serviceWorker.controller !== null, null, { timeout: 10000 }).catch(() => {});
@@ -99,7 +112,7 @@ async function newPhone(browser, tokens) {
   await A.setOffline(true); await ctl('down=1');
   await a.reload(); await a.waitForSelector('.section');
   ok((await a.textContent('#syncBtn')).startsWith('Offline'), 'offline badge: ' + await a.textContent('#syncBtn'));
-  ok(await a.locator('.item').count() > 30, 'whole list available offline');
+  ok(await a.locator('.item').count() === 20 && await a.locator('[data-tab=log] .count').textContent() === '34', 'whole list available offline');
   await a.screenshot({ path: path.join(shots, '4-offline.png') });
   await ctl('down=0'); await A.setOffline(false);
 
