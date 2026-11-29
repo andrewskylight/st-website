@@ -127,6 +127,39 @@ async function newPhone(browser, tokens) {
   ok(await a.locator('.section .name >> text=En espera de piezas').count() === 1, 'built-in Spanish name for a new section');
   await a.click('[data-lang=en]');
 
+  // 7b. staying signed in: once the script has checked Google's 1-hour sign-in it hands out its own
+  //     30-day session, renewed on each refresh, so the phone doesn't ask again every hour
+  const sess = await a.evaluate(() => JSON.parse(localStorage.getItem('ma.session')));
+  ok(sess && sess.t && sess.email === 'hector.crew@gmail.com' && sess.exp * 1000 > Date.now() + 29 * 86400000,
+    'script hands out a 30-day session after Google sign-in');
+  ok(await a.evaluate(() => localStorage.getItem('ma.token')) === null, 'the 1-hour Google token is no longer kept');
+  await a.evaluate(() => localStorage.removeItem('test.auto'));   // Google could not sign in silently now
+  const before = (await ctl('')).calls;
+  await ctl('days=20');   // 20 days later
+  await a.reload(); await a.waitForSelector('.section');
+  await a.waitForFunction(() => window.__ma.state().state === 'idle' && !document.querySelector('.fakeG'));
+  ok((await ctl('')).calls > before && await a.locator('.fakeG').count() === 0, 'reopening 20 days later refreshes with no sign-in');
+  const renewed = await a.evaluate(() => JSON.parse(localStorage.getItem('ma.session')));
+  ok(renewed.exp > sess.exp + 19 * 86400, 'session is renewed on refresh');
+  await ctl('days=0');
+  const tampered = renewed.t.replace(/^./, c => c === 'e' ? 'f' : 'e');
+  const tr = await (await fetch(API + '/exec?session=' + encodeURIComponent(tampered))).json();
+  ok(!tr.ok && tr.code === 'signin', 'altered session is refused');
+  const forged = Buffer.from(JSON.stringify({ e: 'andrew@sailtomorrow.com', exp: 9e9 })).toString('base64url') + '.' + renewed.t.split('.')[1];
+  const fr = await (await fetch(API + '/exec?session=' + encodeURIComponent(forged))).json();
+  ok(!fr.ok && fr.code === 'signin', 'session for another email with a copied signature is refused');
+  await ctl('days=31');
+  const old = await (await fetch(API + '/exec?session=' + encodeURIComponent(sess.t))).json();
+  ok(!old.ok && old.code === 'signin', 'session unused for 30 days is refused');
+  await ctl('days=0');
+  await ctl('signoutall=1');
+  await a.evaluate(() => window.__ma.refresh(true));
+  await a.waitForSelector('.fakeG');
+  ok(await a.evaluate(() => localStorage.getItem('ma.session')) === null, 'maSignOutEveryone signs the phone out');
+  await a.click('.fakeG');
+  await a.waitForFunction(() => !!localStorage.getItem('ma.session') && !document.querySelector('.fakeG'));
+  ok(await a.locator('.item').count() > 0, 'one tap signs back in');
+
   // 8. access removed from the sheet: next refresh shows "not shared" and drops the copy
   await ctl('unshare=hector.crew@gmail.com');
   await a.evaluate(() => window.__ma.refresh(true));

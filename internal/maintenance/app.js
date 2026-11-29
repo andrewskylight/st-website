@@ -4,7 +4,7 @@
 (function () {
   'use strict';
 
-  var VERSION = '1.1.0';
+  var VERSION = '1.2.0';
   var CFG = window.MA_CONFIG || {};
 
   // ---------- text ----------
@@ -58,7 +58,8 @@
   var S = {
     data: load('data', null),          // last good answer from the sheet
     lastSync: load('lastSync', 0),
-    token: load('token', null),        // { t, exp, email }
+    token: load('token', null),        // Google sign-in, lasts 1 hour: { t, exp, email }
+    session: load('session', null),    // the script's own sign-in, lasts weeks: { t, exp, email }
     lang: urlLang === 'es' || urlLang === 'en' ? urlLang
       : load('lang', (navigator.language || 'en').slice(0, 2) === 'es' ? 'es' : 'en'),
     closed: load('closed', {}),        // section title -> collapsed
@@ -203,7 +204,7 @@
     }
     if (!S.data) {
       jump.innerHTML = '';
-      if (S.state === 'signin' || !S.token) {
+      if (S.state === 'signin' || !signedIn()) {
         main.innerHTML = '<div class="msg card signin"><p><strong>' + esc(t('signIn')) + '</strong></p><p>' + esc(t('signInHint')) +
           '</p><div id="gbtn"></div></div>';
         renderButton();
@@ -258,7 +259,7 @@
   }
 
   function renderAccount() {
-    var who = S.token && S.token.email;
+    var who = (S.session && S.session.email) || (S.token && S.token.email);
     var d = S.data || {};
     $('#acct').innerHTML = '<form method="dialog" class="sheet">' +
       (who ? '<p class="meta">' + esc(t('signedInAs')) + '</p><p><strong>' + esc(who) + '</strong></p>' : '') +
@@ -288,7 +289,10 @@
       locale: S.lang === 'es' ? 'es' : 'en' });
   }
   function askSignIn() { if (initGis()) google.accounts.id.prompt(); }
-  function tokenValid() { return S.token && S.token.exp * 1000 - 60000 > Date.now(); }
+  function tokenValid() { return !!S.token && S.token.exp * 1000 - 60000 > Date.now(); }
+  function sessionValid() { return !!S.session && S.session.exp * 1000 - 60000 > Date.now(); }
+  function signedIn() { return tokenValid() || sessionValid(); }
+  function dropSession() { S.session = null; store('session', null); }
   function onCredential(resp) {
     var p = decodeJwt(resp && resp.credential);
     if (!p) return;
@@ -299,7 +303,7 @@
   }
   window.__maGisReady = function () {
     initGis();
-    if (!tokenValid() && online()) askSignIn();
+    if (!signedIn() && online()) askSignIn();
     render();
   };
 
@@ -309,9 +313,13 @@
     if (!CFG.scriptUrl) return null;
     if (inflight) return force ? inflight.then(function () { return refresh(force); }) : inflight;
     if (!online()) { render(); return null; }
-    if (!tokenValid()) { S.state = 'signin'; render(); askSignIn(); return null; }
+    if (!signedIn()) { S.state = 'signin'; render(); askSignIn(); return null; }
     S.state = 'syncing'; renderSync();
-    var url = CFG.scriptUrl + (CFG.scriptUrl.indexOf('?') >= 0 ? '&' : '?') + 'idToken=' + encodeURIComponent(S.token.t);
+    // a fresh Google sign-in wins (it may be another account); otherwise use the long-lived session
+    var useSession = !tokenValid();
+    var url = CFG.scriptUrl + (CFG.scriptUrl.indexOf('?') >= 0 ? '&' : '?') +
+      (useSession ? 'session=' + encodeURIComponent(S.session.t) : 'idToken=' + encodeURIComponent(S.token.t));
+    var retry = false;
     inflight = fetch(url, { method: 'GET', redirect: 'follow', cache: 'no-store' })
       .then(function (r) { return r.json(); })
       .then(function (res) {
@@ -319,25 +327,34 @@
           S.data = { current: res.current || [], log: res.log || [], translations: res.translations || [], sheetUrl: res.sheetUrl || '' };
           S.lastSync = Date.now(); S.state = 'idle'; S.lastError = '';
           store('data', S.data); store('lastSync', S.lastSync);
+          if (res.session && res.session.t) {   // renewed on every refresh, so active phones stay signed in
+            S.session = { t: res.session.t, exp: res.session.exp, email: String(res.session.email || '').toLowerCase() };
+            store('session', S.session);
+            S.token = null; store('token', null);   // no longer needed
+          }
           buildTr();
           if (force) toast(t('updated'));
         } else if (res.code === 'not_shared') {
-          S.state = 'not_shared'; S.blockedEmail = res.email || (S.token && S.token.email) || '';
+          S.state = 'not_shared'; S.blockedEmail = res.email || (S.token && S.token.email) || (S.session && S.session.email) || '';
+          S.token = null; store('token', null); dropSession();
           S.data = null; S.lastSync = 0; store('data', null); store('lastSync', 0);   // access removed: drop the copy
           if (gis()) google.accounts.id.disableAutoSelect();
         } else if (res.code === 'signin') {
-          S.token = null; store('token', null); S.state = 'signin'; askSignIn();
+          if (useSession) { dropSession(); retry = tokenValid(); }
+          else { S.token = null; store('token', null); }
+          if (!retry && !sessionValid()) { S.state = 'signin'; askSignIn(); }
+          else retry = true;
         } else { S.state = 'error'; S.lastError = res.error || 'error'; }
       })
       .catch(function (e) { S.state = online() ? 'error' : 'idle'; S.lastError = String(e && e.message || e); })
-      .then(function () { inflight = null; render(); });
+      .then(function () { inflight = null; if (retry) return refresh(force); render(); });
     return inflight;
   }
 
   function signOut() {
     if (gis()) google.accounts.id.disableAutoSelect();
-    S.token = null; S.data = null; S.lastSync = 0; S.state = 'signin';
-    store('token', null); store('data', null); store('lastSync', 0);
+    S.token = null; S.session = null; S.data = null; S.lastSync = 0; S.state = 'signin';
+    store('token', null); store('session', null); store('data', null); store('lastSync', 0);
     render();
   }
 
@@ -378,7 +395,7 @@
   // ---------- start ----------
   buildTr();
   render();
-  if (tokenValid()) refresh();
+  if (signedIn()) refresh();
   else if (gis()) window.__maGisReady();
 
   window.__ma = { refresh: refresh, state: function () { return S; }, version: VERSION };
