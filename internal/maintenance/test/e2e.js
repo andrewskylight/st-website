@@ -271,6 +271,112 @@ async function newPhone(browser, tokens) {
   await c.click('[data-tab=log]');
   ok(await c.locator('[data-act=reorder]').count() === 0, 'no Reorder on the Log tab');
 
+
+  // 13. adding and editing items: editors only, saved straight to the sheet
+  const col = async n => (await ctl('col=' + encodeURIComponent(JSON.stringify(['Current', n])))).map(String);
+  const rowOf = async eng => (await col(5)).indexOf(eng) + 1;
+  await h.evaluate(() => window.__ma.refresh(true)); await h.waitForSelector('.section');
+  ok(await h.locator('[data-act=add]').count() === 0 && await h.locator('.pen').count() === 0, 'a viewer gets no Add button and no edit pencils');
+  const ha = await (await fetch(API + '/exec', { method: 'POST', body: JSON.stringify({ session: hs, action: 'add', title: 'Ideas', item: { eng: 'x' } }) })).json();
+  ok(!ha.ok && ha.code === 'not_editor', 'the script refuses an add from a viewer: ' + ha.code);
+  const he = await (await fetch(API + '/exec', { method: 'POST', body: JSON.stringify({ session: hs, action: 'edit', row: 3, was: {}, item: { eng: 'x' } }) })).json();
+  ok(!he.ok && he.code === 'not_editor', 'the script refuses an edit from a viewer: ' + he.code);
+
+  await c.click('[data-tab=current]');
+  ok(await c.textContent('[data-act=add]') === '+ Agregar', 'an editor gets an Add button, in Spanish');
+  ok(await c.locator('.pen').count() === await c.locator('.item').count(), 'every Current item has an edit pencil for an editor');
+  await c.click('[data-act=reorder]');
+  ok(await c.locator('.pen').count() === 0 && await c.locator('[data-act=add]').count() === 0, 'no Add or pencils while reordering');
+  await c.click('[data-act=reorder]');
+  await c.click('[data-tab=log]');
+  ok(await c.locator('.pen').count() === 0 && await c.locator('[data-act=add]').count() === 0, 'no Add or pencils on the Log tab');
+  await c.click('[data-tab=current]');
+
+  await c.screenshot({ path: path.join(shots, '7a-list-editor-es.png') });
+  // add
+  await c.click('[data-act=add]');
+  ok(await c.textContent('#edit h2') === 'Nuevo artículo' && await c.locator('#edit select[name=sec] option:checked').textContent() === 'Artículos actuales',
+    'Add opens a Spanish form with "Current Items" picked');
+  const ideas = await c.$eval('#edit select[name=sec]', s => [...s.options].find(o => o.textContent === 'Ideas').value);
+  await c.selectOption('#edit select[name=sec]', ideas);
+  await c.click('#edit [type=submit]');
+  ok(await c.textContent('#edit .err') === 'Escriba la descripción en inglés.' && await c.evaluate(() => document.getElementById('edit').open),
+    'saving with no English description is stopped with a message');
+  await c.fill('#edit [name=eng]', 'Check the windlass');
+  ok(await c.isHidden('#edit .err'), 'the message goes away once a description is typed');
+  await c.fill('#edit [name=system]', 'Deck'); await c.fill('#edit [name=loc]', 'Bow');
+  ok(await c.$$eval('#dl-system option', l => l.some(o => o.value === 'Plumbing')), 'System box suggests values already in the sheet');
+  await c.check('#edit [name=parts]');
+  await c.screenshot({ path: path.join(shots, '7-add-es.png') });
+  const i0 = (await ctl('')).inserts;
+  await c.click('#edit [type=submit]');
+  await c.waitForFunction(() => !document.getElementById('edit').open);
+  ok((await c.textContent('#toast')) === 'Agregado a la hoja', 'toast says it was added');
+  const r1 = await rowOf('Check the windlass');
+  const d = new Date(); const today = String(d.getMonth() + 1).padStart(2, '0') + '/' + String(d.getDate()).padStart(2, '0') + '/' + String(d.getFullYear()).slice(2);
+  const row1 = (await Promise.all([2, 4, 5, 6, 9].map(col))).map(cl => cl[r1 - 1]);
+  ok(r1 > 0 && (await col(1))[r1 - 2] === '' && (await col(5))[r1 - 2] === 'Bilge alarm' && (await ctl('')).inserts === i0 + 1,
+    'a new row is inserted at the end of the Ideas section in the sheet, at row ' + r1);
+  ok(row1.join('|') === 'Deck|Bow|Check the windlass|' + today + '|y', 'the new row has the typed values, today\'s date and Parts? = y: ' + row1.join('|'));
+  const ideasSec = c.locator('.section', { hasText: 'Check the windlass' });
+  ok(await ideasSec.locator('.name').textContent() === 'Ideas' && await ideasSec.locator('.item').count() === 2, 'the new item shows in the Ideas section');
+  ok(await c.locator('.section .name >> text=Ideas').count() === 1 && (await col(5))[r1] === '' && (await col(1))[r1 + 1] === 'Restock Parts',
+    'the next section is untouched');
+
+  // edit
+  const pen = () => c.locator('.item', { hasText: /windlass|molinete/ }).locator('.pen');
+  await pen().click();
+  ok(await c.textContent('#edit h2') === 'Editar artículo' && await c.inputValue('#edit [name=eng]') === 'Check the windlass' &&
+    await c.inputValue('#edit [name=loc]') === 'Bow' && await c.isChecked('#edit [name=parts]') && await c.locator('#edit select').count() === 0,
+    'the edit form is filled in with the item');
+  await c.fill('#edit [name=eng]', 'Check and grease the windlass');
+  await c.fill('#edit [name=spa]', 'Revisar y engrasar el molinete');
+  await c.uncheck('#edit [name=parts]');
+  const w0 = (await ctl('')).writes;
+  await c.click('#edit [type=submit]');
+  await c.waitForFunction(() => !document.getElementById('edit').open);
+  ok((await c.textContent('#toast')) === 'Guardado en la hoja', 'toast says it was saved');
+  const r2 = await rowOf('Check and grease the windlass');
+  ok(r2 === r1 && (await col(10))[r2 - 1] === 'Revisar y engrasar el molinete' && (await col(9))[r2 - 1] === '' && (await col(4))[r2 - 1] === 'Bow',
+    'the same sheet row now has the new text, the Spanish and no Parts?');
+  ok((await ctl('')).writes === w0 + 3, 'only the 3 changed cells are written: ' + ((await ctl('')).writes - w0));
+  const edited = c.locator('.item', { hasText: 'Revisar y engrasar el molinete' });
+  ok(await edited.count() === 1 && await edited.locator('.tag').count() === 0, 'the list shows the Spanish text and no "needs parts"');
+
+  // someone changes the same item in the sheet while the form is open
+  await pen().click();
+  await ctl('cell=' + encodeURIComponent(JSON.stringify(['Current', r2, 4, 'Stern'])));
+  await c.fill('#edit [name=people]', 'Dave');
+  const w1 = (await ctl('')).writes;
+  await c.click('#edit [type=submit]');
+  await c.waitForFunction(() => /^Otra persona/.test(document.querySelector('#edit .err').textContent));
+  ok((await ctl('')).writes === w1 && (await col(8))[r2 - 1] === '', 'an edit of an item changed in the sheet meanwhile is refused and nothing is written');
+  ok(await c.inputValue('#edit [name=people]') === 'Dave' && await c.inputValue('#edit [name=loc]') === 'Stern',
+    'the form keeps what was typed and takes the other change: ' + await c.inputValue('#edit [name=loc]'));
+  await c.screenshot({ path: path.join(shots, '8-edit-conflict-es.png') });
+  await c.click('#edit [type=submit]');
+  await c.waitForFunction(() => !document.getElementById('edit').open);
+  ok((await col(8))[r2 - 1] === 'Dave' && (await col(4))[r2 - 1] === 'Stern', 'saving again keeps both changes');
+
+  // the item's text is changed in the sheet: the form says so instead of writing to another row
+  await pen().click();
+  await ctl('cell=' + encodeURIComponent(JSON.stringify(['Current', r2, 5, 'Windlass renamed in the sheet'])));
+  await c.fill('#edit [name=people]', 'Andrew');
+  const w2 = (await ctl('')).writes;
+  await c.click('#edit [type=submit]');
+  await c.waitForFunction(() => /^Este artículo se cambió/.test(document.querySelector('#edit .err').textContent));
+  ok((await ctl('')).writes === w2 && await c.isDisabled('#edit [type=submit]'), 'an item renamed in the sheet is not overwritten and Save is turned off');
+  await c.click('#edit [data-act=edit-cancel]');
+  ok(!(await c.evaluate(() => document.getElementById('edit').open)) && await c.evaluate(() => window.__ma.state().data.current.some(s => s.items.some(i => i.eng === 'Windlass renamed in the sheet'))),
+    'Cancel closes the form and the list shows the sheet as it is');
+
+  // English labels
+  await c.click('[data-lang=en]');
+  await c.click('[data-act=add]');
+  ok(await c.textContent('#edit h2') === 'New item' && (await c.textContent('#edit')).includes('Description (English)'), 'the form is in English when the app is');
+  await c.screenshot({ path: path.join(shots, '9-add-en.png') });
+  await c.keyboard.press('Escape');
+
   await browser.close();
   console.log(fails ? fails + ' FAILED' : 'ALL PASSED');
   process.exit(fails ? 1 : 0);

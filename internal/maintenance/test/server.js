@@ -49,7 +49,7 @@ http.createServer((req, res) => {
       const [tab, r, vals] = JSON.parse(u.searchParams.get('insertRow'));
       gas.sheets[tab].grid.splice(r - 1, 0, vals);
     }
-    res.writeHead(200, cors); return res.end(JSON.stringify({ apiDown, calls, moves: gas.moves.count }));
+    res.writeHead(200, cors); return res.end(JSON.stringify({ apiDown, calls, moves: gas.moves.count, writes: gas.moves.writes, inserts: gas.moves.inserts }));
   }
   if (apiDown) { req.destroy(); return; }
   calls++;

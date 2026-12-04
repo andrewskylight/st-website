@@ -10,7 +10,7 @@ function makeToken(email, opts = {}) {
   return 'x.' + Buffer.from(JSON.stringify(payload)).toString('base64url') + '.sig';
 }
 
-const moves = { count: 0 };   // how many moveRows calls the script made
+const moves = { count: 0, writes: 0, inserts: 0 };   // how many moveRows / setValue / insertRowAfter calls the script made
 function makeSheet(name, grid) {
   const g = grid.map(r => r.slice());
   const width = () => Math.max(0, ...g.map(r => r.length));
@@ -20,6 +20,11 @@ function makeSheet(name, grid) {
     getLastColumn: () => width(),
     getRange: (r, c, nr = 1, nc = 1) => ({
       getRow: () => r, getNumRows: () => nr,
+      setValue: v => {   // like Sheets, a value is stored as shown (dates are written as text by the script)
+        while (g.length < r) g.push([]);
+        while (g[r - 1].length < c) g[r - 1].push('');
+        g[r - 1][c - 1] = String(v); moves.writes++;
+      },
       getDisplayValues: () => g.slice(r - 1, r - 1 + nr).map(row => {
         const out = []; for (let j = 0; j < nc; j++) out.push(String(row[c - 1 + j] ?? '')); return out; })
     }),
@@ -32,6 +37,8 @@ function makeSheet(name, grid) {
       g.splice(dest > r ? dest - 1 - n : dest - 1, 0, ...rows);
       moves.count++;
     },
+    // Sheet.insertRowAfter(afterPosition): a new empty row below that row
+    insertRowAfter: after => { while (g.length < after) g.push([]); g.splice(after, 0, []); moves.inserts++; },
     grid: g
   };
 }
@@ -42,12 +49,13 @@ function load(sheetJson, gsPath) {
   const share = { owner: 'andrew@sailtomorrow.com', editors: ['dave@example.com'], viewers: ['hector.crew@gmail.com'] };
   const cache = new Map(), props = new Map();
   const clock = { skew: 0 };   // ms added to the script's clock (to test expiry)
-  const FDate = { now: () => Date.now() + clock.skew };
+  class FDate extends Date { static now() { return Date.now() + clock.skew; } }
   const bytes = buf => Array.from(buf).map(b => b > 127 ? b - 256 : b);
   const buf = x => Array.isArray(x) ? Buffer.from(x.map(b => (b + 256) % 256)) : Buffer.from(String(x), 'utf8');
   const ss = {
     getSheetByName: n => sheets[n] || null, getId: () => 'sheet-id',
-    getUrl: () => 'https://docs.google.com/spreadsheets/d/sheet-id/edit'
+    getUrl: () => 'https://docs.google.com/spreadsheets/d/sheet-id/edit',
+    getSpreadsheetTimeZone: () => 'America/New_York'
   };
   const user = e => ({ getEmail: () => e });
   const ctx = {
@@ -72,7 +80,12 @@ function load(sheetJson, gsPath) {
       base64EncodeWebSafe: x => buf(x).toString('base64').replace(/\+/g, '-').replace(/\//g, '_'),
       base64DecodeWebSafe: s => { if (!/^[A-Za-z0-9_=-]*$/.test(s)) throw new Error('Could not decode string.'); return bytes(Buffer.from(s, 'base64url')); },
       newBlob: b => ({ getDataAsString: () => buf(b).toString('utf8') }),
-      getUuid: () => crypto.randomUUID()
+      getUuid: () => crypto.randomUUID(),
+      formatDate: (d, tz, fmt) => {   // only the 'MM/dd/yy' the script uses
+        const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: tz, year: '2-digit', month: '2-digit', day: '2-digit' })
+          .formatToParts(d).map(x => [x.type, x.value]));
+        return fmt.replace('MM', p.month).replace('dd', p.day).replace('yy', p.year);
+      }
     },
     ContentService: { MimeType: { JSON: 'json' }, createTextOutput: s => ({ text: s, setMimeType() { return this; } }) },
     Logger: { log: () => {} },

@@ -1,8 +1,8 @@
 # Maintenance app: setup (about 15 minutes, once)
 
 The app shows the **Maintenance** Google Sheet on any phone or computer, in English or Spanish.
-It works offline from the last copy it downloaded. Editors can reorder items in the Current Items tab;
-every other edit is still made in the sheet.
+It works offline from the last copy it downloaded. Editors can add, edit and reorder items in the
+Current Items tab; everything else (section titles, the Log, deleting) is still done in the sheet.
 
 **Who can use it:** exactly the people the sheet is shared with (owner, editors, commenters, viewers).
 To manage access, use the sheet's **Share** button. People sign in once with "Sign in with Google".
@@ -68,6 +68,13 @@ Commit and push. After a minute the app is at <https://sailtomorrow.com/internal
   themselves; the first reorder of a section also moves those rows to the bottom in the sheet.
   If someone changed that section in the sheet since the phone last refreshed, nothing is moved: the app
   says so and shows the latest list. Reordering needs internet.
+- **Adding and editing:** editors also see **+ Add** on the Current Items tab and a ✎ pencil on each item.
+  The form has the section (new items only), Desc-ENG (required), Desc-SPA, System, Component, Location,
+  People and Needs parts. A new item becomes a new row at the end of its section, with today's Date-Add.
+  An edit changes only the cells that were changed. If someone changed that item in the sheet since the
+  phone last refreshed, nothing is written: the form keeps what was typed, picks up the other changes,
+  and asks to save again. Adding and editing need internet. After updating, redeploy the script
+  (`node deploy.js` in `gas/`), or the app's Save will fail with "Could not save".
 - **Recently Repaired** comes from the Log tab, newest first.
 - **Spanish:** the row's Desc-SPA is used first. If it's empty, the app looks in the Translations tab.
   If there's still nothing, the English text is shown with a "falta traducción" mark.

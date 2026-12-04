@@ -1,11 +1,11 @@
 /* Maintenance — view of the Maintenance Google Sheet, offline-capable.
- * Editors can also reorder items within a Current section; the rows are moved in the sheet itself.
+ * Editors can also add, edit and reorder Current items; every change is made in the sheet itself.
  * Built on the SuperValue app pattern: Apps Script endpoint + static web app + localStorage copy.
  * Access: one-tap Google sign-in; the script only answers people the sheet is shared with. */
 (function () {
   'use strict';
 
-  var VERSION = '1.3.0';
+  var VERSION = '1.4.0';
   var CFG = window.MA_CONFIG || {};
 
   // ---------- text ----------
@@ -26,7 +26,15 @@
       reorder: 'Reorder', reorderDone: 'Done', reorderHint: 'Drag ☰ to move an item. The new order is saved to the sheet.',
       drag: 'Drag to reorder', saving: 'Saving…', saved: 'Order saved to the sheet',
       saveFailed: 'Could not save the new order. Showing the sheet as it is.', orderChanged: 'The sheet was changed by someone else. Showing the latest list, try again.',
-      notEditor: 'Only people who can edit the sheet can reorder.', needsOnline: 'Reordering needs internet.'
+      notEditor: 'Only people who can edit the sheet can reorder.', needsOnline: 'Reordering needs internet.',
+      add: 'Add', addTitle: 'New item', editTitle: 'Edit item', edit: 'Edit',
+      fSection: 'Section', fEng: 'Description (English)', fSpa: 'Description (Spanish)', fSystem: 'System',
+      fComponent: 'Component', fLoc: 'Location', fPeople: 'People', fParts: 'Needs parts',
+      save: 'Save', cancel: 'Cancel', itemAdded: 'Added to the sheet', itemSaved: 'Saved to the sheet',
+      needEng: 'Write the description in English.', editOnline: 'Adding and editing need internet.',
+      itemChanged: 'Someone else changed this item in the sheet meanwhile. Their changes are now in the form too. Check it and save again.',
+      itemGone: 'This item was changed or removed in the sheet. Close this and open the item again.', secChanged: 'The sheet was changed by someone else. Check the section and save again.',
+      notEditorEdit: 'Only people who can edit the sheet can add or edit items.', editFailed: 'Could not save. Try again.'
     },
     es: {
       title: 'Mantenimiento', search: 'Buscar…', signIn: 'Inicie sesión para ver la lista de mantenimiento',
@@ -44,7 +52,15 @@
       reorder: 'Reordenar', reorderDone: 'Listo', reorderHint: 'Arrastre ☰ para mover un artículo. El nuevo orden se guarda en la hoja.',
       drag: 'Arrastre para reordenar', saving: 'Guardando…', saved: 'Orden guardado en la hoja',
       saveFailed: 'No se pudo guardar el nuevo orden. Se muestra la hoja como está.', orderChanged: 'Otra persona cambió la hoja. Se muestra la lista actualizada, intente de nuevo.',
-      notEditor: 'Solo quienes pueden editar la hoja pueden reordenar.', needsOnline: 'Para reordenar se necesita internet.'
+      notEditor: 'Solo quienes pueden editar la hoja pueden reordenar.', needsOnline: 'Para reordenar se necesita internet.',
+      add: 'Agregar', addTitle: 'Nuevo artículo', editTitle: 'Editar artículo', edit: 'Editar',
+      fSection: 'Sección', fEng: 'Descripción (inglés)', fSpa: 'Descripción (español)', fSystem: 'Sistema',
+      fComponent: 'Componente', fLoc: 'Ubicación', fPeople: 'Personas', fParts: 'Faltan piezas',
+      save: 'Guardar', cancel: 'Cancelar', itemAdded: 'Agregado a la hoja', itemSaved: 'Guardado en la hoja',
+      needEng: 'Escriba la descripción en inglés.', editOnline: 'Para agregar o editar se necesita internet.',
+      itemChanged: 'Otra persona cambió este artículo en la hoja. Sus cambios ya están en el formulario. Revíselo y guarde de nuevo.',
+      itemGone: 'Este artículo se cambió o se quitó en la hoja. Cierre esto y abra el artículo de nuevo.', secChanged: 'Otra persona cambió la hoja. Revise la sección y guarde de nuevo.',
+      notEditorEdit: 'Solo quienes pueden editar la hoja pueden agregar o editar artículos.', editFailed: 'No se pudo guardar. Intente de nuevo.'
     }
   };
   // Spanish names for the sheet's section titles. The Translations tab overrides these.
@@ -161,7 +177,7 @@
       .some(function (v) { return v && String(v).toLowerCase().indexOf(q) >= 0; });
   }
 
-  function itemHtml(it, isLog, ord) {
+  function itemHtml(it, isLog, ord, ed) {
     var desc = trDesc(it), missing = desc === null;
     if (missing) desc = it.eng;
     var meta = [];
@@ -177,6 +193,11 @@
     var body = '<div class="desc">' + esc(desc) + '</div>' +
       (tags ? '<div class="tags">' + tags + '</div>' : '') +
       (meta.length ? '<div class="meta">' + meta.join('') + '</div>' : '');
+    if (!ord && ed !== undefined) {   // editors: a pencil opens the item's form
+      return '<li class="item ed' + (missing ? ' untranslated' : '') + '"><div class="body">' + body + '</div><div class="ctl">' +
+        '<button type="button" class="pen" data-act="edit" data-s="' + ed + '" data-row="' + it.row + '" aria-label="' + esc(t('edit')) +
+        '" title="' + esc(t('edit')) + '">✎</button></div></li>';
+    }
     if (!ord) return '<li class="item' + (missing ? ' untranslated' : '') + '">' + body + '</li>';
     // reorder mode: ord = { s: section index, i: index in the section, group: 'p' | 'n' }
     return '<li class="item ord' + (missing ? ' untranslated' : '') + '" data-s="' + ord.s + '" data-i="' + ord.i + '" data-group="' + ord.group + '">' +
@@ -191,7 +212,7 @@
       '<summary><span class="icon">' + icon + '</span><span class="name">' + esc(isLog ? t('recent') : sectionName(title)) +
       '</span><span class="count">' + items.length + '</span></summary>' +
       '<ul>' + items.map(function (it, i) {
-        if (!ord) return itemHtml(it, isLog);
+        if (!ord) return itemHtml(it, isLog, null, !isLog && canEdit() && it.row > 0 ? secIdx : undefined);
         var g = function (x) { return x && x.parts ? 'p' : 'n'; };   // needs-parts items stay at the bottom, so each group moves on its own
         return itemHtml(it, false, { s: secIdx, i: i, group: g(it) });
       }).join('') + '</ul>' + (extra || '') + '</details>';
@@ -208,6 +229,9 @@
     return !!(S.data && S.data.canEdit && (S.data.current || []).every(function (sec) {
       return sec.items.every(function (it) { return it.row > 0; }); }));
   }
+
+  /** Adding and editing need the script to say this person can edit the sheet. */
+  function canEdit() { return !!(S.data && S.data.canEdit); }
 
   function tabHtml(id, label, n) {
     var on = S.tab === id;
@@ -272,11 +296,12 @@
       chips = '';
     }
     if (!(S.tab === 'log' ? log.length : nCur)) html = '<p class="msg">' + esc(t('nothing')) + '</p>';
-    if (S.tab === 'current' && canReorder() && nCur) {
+    if (S.tab === 'current' && canEdit()) {
       html = '<div class="tools' + (S.reorder ? ' on' : '') + '">' +
-        (S.reorder ? '<span class="hint">' + esc(t('reorderHint')) + '</span>' : '') +
-        '<button type="button" class="btn small' + (S.reorder ? ' primary' : '') + '" data-act="reorder">' +
-        esc(S.reorder ? t('reorderDone') : '↕ ' + t('reorder')) + '</button></div>' + html;
+        (S.reorder ? '<span class="hint">' + esc(t('reorderHint')) + '</span>'
+          : '<button type="button" class="btn small" data-act="add">+ ' + esc(t('add')) + '</button>') +
+        (canReorder() && nCur ? '<button type="button" class="btn small' + (S.reorder ? ' primary' : '') + '" data-act="reorder">' +
+          esc(S.reorder ? t('reorderDone') : '↕ ' + t('reorder')) + '</button>' : '') + '</div>' + html;
     }
     if (S.state === 'signin') html = '<div class="banner"><span>' + esc(t('stale') + ' ' + fmtTime(S.lastSync)) + '</span><div id="gbtn"></div></div>' + html;
     main.innerHTML = html;
@@ -472,6 +497,124 @@
   document.addEventListener('pointerup', endDrag);
   document.addEventListener('pointercancel', endDrag);
 
+  // ---------- adding and editing ----------
+  // The form saves straight to the sheet and the list is then taken from the script's answer.
+  // An edit carries the item as the app last saw it, so the script can refuse it if the sheet changed meanwhile.
+  var E = null;   // open form: { si, row, was, title }   (row 0 = a new item)
+  var dlg = document.createElement('dialog'); dlg.id = 'edit'; document.body.appendChild(dlg);
+  var FIELDS = ['eng', 'spa', 'system', 'component', 'loc', 'people'];
+
+  function findItem(row, eng) {   // in the latest data: same row and text, else the only item with that text
+    var all = [], hit = null;
+    ((S.data && S.data.current) || []).forEach(function (sec, si) { sec.items.forEach(function (it) { all.push({ si: si, it: it }); }); });
+    all.forEach(function (x) { if (!hit && x.it.row === row && x.it.eng === eng) hit = x; });
+    if (!hit) { var same = all.filter(function (x) { return x.it.eng === eng; }); if (same.length === 1) hit = same[0]; }
+    return hit;
+  }
+  function suggestions(f) {       // values already used in the sheet, for the System/Component/Location/People boxes
+    var seen = {}, out = [];
+    ((S.data.current || []).reduce(function (a, s) { return a.concat(s.items); }, [])).concat(S.data.log || []).forEach(function (it) {
+      var v = it[f]; if (v && !seen[v.toLowerCase()]) { seen[v.toLowerCase()] = 1; out.push(v); }
+    });
+    return out.sort(function (a, b) { return a.localeCompare(b); });
+  }
+  function field(name, label, val, list) {
+    return '<label>' + esc(label) + '<input name="' + name + '" value="' + esc(val) + '" autocomplete="off"' +
+      (list ? ' list="dl-' + name + '"' : '') + '></label>';
+  }
+  function openEditor(si, row) {
+    if (!online()) { toast(t('editOnline')); return; }
+    var it = {}, secs = S.data.current || [];
+    if (row) { var sec = secs[si]; it = sec && sec.items.filter(function (x) { return x.row === row; })[0]; if (!it) return; }
+    else {   // a new item goes to the section used last time, else "Current Items", else the first
+      var last = load('addSec', 'Current Items'), pick = -1;
+      secs.forEach(function (s, i) { if (pick < 0 && s.title === last) pick = i; });
+      if (pick < 0) secs.forEach(function (s, i) { if (pick < 0 && /^current items$/i.test(s.title)) pick = i; });
+      si = Math.max(0, pick);
+    }
+    E = { si: si, row: row || 0, was: row ? JSON.parse(JSON.stringify(it)) : null };
+    var opts = secs.map(function (s, i) {
+      return '<option value="' + i + '"' + (i === si ? ' selected' : '') + '>' + esc(sectionName(s.title)) + '</option>'; }).join('');
+    var lists = ['system', 'component', 'loc', 'people'].map(function (f) {
+      return '<datalist id="dl-' + f + '">' + suggestions(f).map(function (v) { return '<option value="' + esc(v) + '">'; }).join('') + '</datalist>';
+    }).join('');
+    dlg.innerHTML = '<form class="sheet editf" novalidate>' +
+      '<h2>' + esc(t(row ? 'editTitle' : 'addTitle')) + '</h2>' +
+      (row ? '' : '<label>' + esc(t('fSection')) + '<select name="sec">' + opts + '</select></label>') +
+      '<label>' + esc(t('fEng')) + ' *<textarea name="eng" rows="2">' + esc(it.eng || '') + '</textarea></label>' +
+      '<label>' + esc(t('fSpa')) + '<textarea name="spa" rows="2">' + esc(it.spa || '') + '</textarea></label>' +
+      '<div class="two">' + field('system', t('fSystem'), it.system || '', 1) + field('component', t('fComponent'), it.component || '', 1) + '</div>' +
+      '<div class="two">' + field('loc', t('fLoc'), it.loc || '', 1) + field('people', t('fPeople'), it.people || '', 1) + '</div>' +
+      '<label class="chk"><input type="checkbox" name="parts"' + (it.parts ? ' checked' : '') + '> ' + esc(t('fParts')) + '</label>' +
+      '<p class="err" hidden></p>' +
+      '<div class="two"><button type="button" class="btn" data-act="edit-cancel">' + esc(t('cancel')) + '</button>' +
+      '<button type="submit" class="btn primary">' + esc(t('save')) + '</button></div>' + lists + '</form>';
+    dlg.showModal();
+    if (!row) dlg.querySelector('[name=eng]').focus();
+  }
+  function formError(msg) { var p = dlg.querySelector('.err'); if (p) { p.textContent = msg || ''; p.hidden = !msg; } }
+  function closeEditor() { E = null; if (dlg.open) dlg.close(); }
+
+  dlg.addEventListener('close', function () { E = null; });
+  dlg.addEventListener('input', function (e) { if (e.target.name === 'eng' && e.target.value.trim()) formError(''); });
+  dlg.addEventListener('submit', function (e) {
+    e.preventDefault();
+    if (!E) return;
+    var f = e.target, item = { parts: f.parts.checked };
+    FIELDS.forEach(function (k) { item[k] = f[k].value.trim(); });
+    if (!item.eng) { formError(t('needEng')); f.eng.focus(); return; }
+    if (!online()) { formError(t('editOnline')); return; }
+    if (!signedIn()) { formError(t('editFailed')); refresh(); return; }
+    if (S.saving || dirty.length) { setTimeout(function () { f.requestSubmit(); }, 300); return; }   // a new order is still being saved
+    var body;
+    if (E.row) body = { action: 'edit', row: E.row, was: E.was, item: item };
+    else {
+      var sec = S.data.current[Number(f.sec.value)];
+      body = { action: 'add', title: sec.title, titleRow: sec.row || 0, item: item };
+      store('addSec', sec.title);
+    }
+    if (tokenValid()) body.idToken = S.token.t; else body.session = S.session.t;
+    var btn = f.querySelector('[type=submit]'); btn.disabled = true; btn.textContent = t('saving');
+    formError('');
+    S.saving = true; renderSync();
+    var res = null;
+    fetch(CFG.scriptUrl, { method: 'POST', redirect: 'follow', cache: 'no-store',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(body) })
+      .then(function (r) { return r.json(); })
+      .then(function (r) { res = r; }, function () { res = null; })
+      .then(function () {
+        S.saving = false;
+        if (btn.isConnected) { btn.disabled = false; btn.textContent = t('save'); }
+        if (res && res.ok) {
+          keepSession(res);
+          S.data.current = res.current || S.data.current; S.lastSync = Date.now();
+          store('data', S.data); store('lastSync', S.lastSync);
+          closeEditor(); toast(t(body.action === 'add' ? 'itemAdded' : 'itemSaved'));
+          render(); saveNext();
+          return;
+        }
+        if (!res || res.code !== 'changed') {
+          formError(res && res.code === 'not_editor' ? t('notEditorEdit') : t('editFailed'));
+          saveNext(); return;
+        }
+        // the sheet changed meanwhile: show the latest list, keep what was typed
+        refreshAfterSave = false;
+        Promise.resolve(refresh(true)).then(function () {
+          if (!E) return;
+          if (body.action === 'add') { formError(t('secChanged')); return; }
+          var hit = res.gone ? null : findItem(E.row, E.was.eng);
+          if (!hit) hit = findItem(E.row, item.eng);   // e.g. someone typed the same change
+          if (!hit) { formError(t('itemGone')); btn.disabled = true; return; }
+          // fields this person didn't touch take the sheet's new values; their own changes stay
+          var now = hit.it;
+          FIELDS.forEach(function (k) { if (f[k].value.trim() === (E.was[k] || '')) f[k].value = now[k] || ''; });
+          if (f.parts.checked === !!E.was.parts) f.parts.checked = !!now.parts;
+          E.row = now.row; E.si = hit.si; E.was = JSON.parse(JSON.stringify(now));
+          formError(t('itemChanged'));
+        });
+      });
+  });
+
   function signOut() {
     if (gis()) google.accounts.id.disableAutoSelect();
     S.token = null; S.session = null; S.data = null; S.lastSync = 0; S.state = 'signin';
@@ -493,6 +636,9 @@
       if (S.reorder) { S.query = ''; $('#search').value = ''; }
       render(); return;
     }
+    if (act === 'add') { openEditor(null, 0); return; }
+    if (act === 'edit') { openEditor(Number(a.dataset.s), Number(a.dataset.row)); return; }
+    if (act === 'edit-cancel') { closeEditor(); return; }
     if (act === 'switch') { signOut(); askSignIn(); }
     else if (act === 'refresh') { $('#acct').close(); refresh(true); }
     else if (act === 'signout') { $('#acct').close(); signOut(); }

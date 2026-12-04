@@ -1,7 +1,7 @@
 /**
  * Maintenance app — data endpoint for the "Maintenance" sheet.
- * Reads everything (doGet); the one thing it writes is the order of items in a
- * Current section, when someone who can edit the sheet reorders them (doPost).
+ * Reads everything (doGet). People who can edit the sheet can also, from the app (doPost):
+ * reorder the items of a Current section, add a new item to a section, and edit an item.
  *
  * Add this as a NEW file in the sheet's Apps Script project
  * (Extensions → Apps Script → + → Script). It does not touch any existing code.
@@ -14,8 +14,8 @@
  *
  * Who can read: exactly the people the sheet is shared with (owner, editors,
  * commenters, viewers). Manage that with the sheet's Share button.
- * Who can reorder: the owner and editors only (people who could move the rows
- * in the sheet themselves). Reordering moves the actual rows in the Current tab.
+ * Who can reorder, add and edit: the owner and editors only (people who could change the
+ * sheet themselves). Every change is made to the actual rows of the Current tab.
  *
  * Staying signed in: a Google sign-in only lasts 1 hour, so after checking it
  * once the script hands the phone its own signed "session" that lasts
@@ -74,10 +74,14 @@ function doGet(e) {
 }
 
 /**
- * Writes. Body (sent as text/plain JSON, so browsers don't need a CORS preflight):
- *   { session | idToken, action: 'reorder', title, titleRow, order: [{ row, eng }, ...] }
- * `order` is every item of that section in its new order, each named by the sheet row and
- * Desc-ENG the app last saw, so a sheet edited in the meantime is noticed instead of scrambled.
+ * Writes. Body (sent as text/plain JSON, so browsers don't need a CORS preflight), plus session | idToken:
+ *   { action: 'reorder', title, titleRow, order: [{ row, eng }, ...] }
+ *       `order` is every item of that section in its new order, each named by the sheet row and
+ *       Desc-ENG the app last saw, so a sheet edited in the meantime is noticed instead of scrambled.
+ *   { action: 'add', title, titleRow, item: { eng, spa, system, component, loc, people, parts } }
+ *       adds a row at the end of that section, with today's Date-Add.
+ *   { action: 'edit', row, was: { ...the item as the app last saw it }, item: { ...new values } }
+ *       refused with code 'changed' if someone changed that item in the sheet in the meantime.
  */
 function doPost(e) {
   return maHandle_(function () {
@@ -86,9 +90,15 @@ function doPost(e) {
     catch (err) { throw maErr_('bad_request', 'Not JSON'); }
     var user = maCheckUser_(body.idToken, body.session);
     if (!maCanEdit_(user.email)) throw maErr_('not_editor', user.email + ' can view the sheet but not edit it', { email: user.email });
-    if (body.action !== 'reorder') throw maErr_('bad_request', 'Unknown action');
-    var rows = maReorder_(body);
-    return { ok: true, user: user, session: maNewSession_(user), rows: rows, current: maReadCurrent_(), serverTime: Date.now() };
+    var out = { ok: true, user: user };
+    if (body.action === 'reorder') out.rows = maReorder_(body);
+    else if (body.action === 'add') out.row = maAdd_(body);
+    else if (body.action === 'edit') out.row = maEdit_(body);
+    else throw maErr_('bad_request', 'Unknown action');
+    out.session = maNewSession_(user);
+    out.current = maReadCurrent_();
+    out.serverTime = Date.now();
+    return out;
   });
 }
 
@@ -350,6 +360,84 @@ function maFindSection_(sections, title, titleRow) {
   if (same.length === 1) return same[0];
   for (var i = 0; i < same.length; i++) if (same[i].row === titleRow) return same[i];
   return null;
+}
+
+// ---------- adding and editing ----------
+
+var MA_EDIT_FIELDS = ['eng', 'spa', 'system', 'component', 'loc', 'people', 'parts'];
+
+/** The editable fields of an item from the app, cleaned: strings (max 1000 chars) and parts as true/false. */
+function maCleanItem_(x) {
+  x = x || {};
+  var it = {};
+  MA_EDIT_FIELDS.forEach(function (f) {
+    it[f] = f === 'parts' ? !!x.parts : maClean_(x[f]).replace(/\s*\n\s*/g, ' ').slice(0, 1000);
+  });
+  return it;
+}
+
+/** Adds a row at the end of a Current section (right under its title if it has no items). Returns its sheet row. */
+function maAdd_(req) {
+  var it = maCleanItem_(req.item);
+  if (!it.eng) throw maErr_('bad_request', 'Desc-ENG is required');
+  var lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    var sh = maTab_(MA_TABS.current);
+    var cols = maColumns_(maGrid_(MA_TABS.current)[0] || []);
+    var sec = maFindSection_(maReadCurrent_(), maClean_(req.title), Number(req.titleRow) || 0);
+    if (!sec) throw maErr_('changed', 'The sheet changed');
+    var after = sec.items.length ? sec.items[sec.items.length - 1].row : sec.row;
+    if (!after) after = 1;                                    // untitled items at the top: right under the headers
+    sh.insertRowAfter(after);
+    var row = after + 1;
+    MA_EDIT_FIELDS.forEach(function (f) {
+      if (cols[f] === undefined) return;
+      var v = f === 'parts' ? (it.parts ? 'y' : '') : it[f];
+      if (v !== '') sh.getRange(row, cols[f] + 1).setValue(v);
+    });
+    if (cols.added !== undefined) {
+      var ss = SpreadsheetApp.getActiveSpreadsheet();
+      sh.getRange(row, cols.added + 1).setValue(Utilities.formatDate(new Date(Date.now()), ss.getSpreadsheetTimeZone(), 'MM/dd/yy'));
+    }
+    SpreadsheetApp.flush();
+    return row;
+  } finally { lock.releaseLock(); }
+}
+
+/**
+ * Changes the cells of one Current item that the app changed. The item is found by its sheet row and
+ * Desc-ENG (or, if rows moved, the only row with that Desc-ENG), and every editable field must still
+ * be what the app last saw, so an edit made in the sheet meanwhile is never overwritten silently.
+ */
+function maEdit_(req) {
+  var it = maCleanItem_(req.item), was = maCleanItem_(req.was);
+  if (!it.eng) throw maErr_('bad_request', 'Desc-ENG is required');
+  var lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    var sh = maTab_(MA_TABS.current);
+    var cols = maColumns_(maGrid_(MA_TABS.current)[0] || []);
+    var all = [];
+    maReadCurrent_().forEach(function (s) { all = all.concat(s.items); });
+    var row = Number(req.row), cur = null;
+    all.forEach(function (x) { if (!cur && x.row === row && x.eng === was.eng) cur = x; });
+    if (!cur) {
+      var same = all.filter(function (x) { return x.eng === was.eng; });
+      if (same.length === 1) cur = same[0];
+    }
+    if (!cur) throw maErr_('changed', 'The item is no longer in the sheet', { gone: true });
+    var now = maCleanItem_(cur);
+    MA_EDIT_FIELDS.forEach(function (f) {
+      if (cols[f] !== undefined && now[f] !== was[f]) throw maErr_('changed', 'The item was changed in the sheet');
+    });
+    MA_EDIT_FIELDS.forEach(function (f) {
+      if (cols[f] === undefined || it[f] === now[f]) return;
+      sh.getRange(cur.row, cols[f] + 1).setValue(f === 'parts' ? (it.parts ? 'y' : '') : it[f]);
+    });
+    SpreadsheetApp.flush();
+    return cur.row;
+  } finally { lock.releaseLock(); }
 }
 
 function maReadLog_() {
