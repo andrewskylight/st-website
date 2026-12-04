@@ -1,3 +1,4 @@
+require('./phone');   // fake Google sign-in (2.0)
 const { chromium, devices } = require('playwright');
 const fs = require('fs'), path = require('path');
 const APP = 'http://localhost:8080/', API = 'http://localhost:8090/exec';

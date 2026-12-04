@@ -1,3 +1,4 @@
+require('./phone');   // fake Google sign-in (2.0)
 // Simulates the bug: new page + stale cached app.js. The app must repair itself.
 const { chromium, devices } = require('playwright');
 const fs = require('fs'), path = require('path');

@@ -1,4 +1,5 @@
-// Minimal Google Apps Script emulation to run SuperValueApp.gs unchanged in Node.
+// Minimal Google Apps Script emulation to run SheetAccess.gs + SuperValueApp.gs unchanged in Node.
+// Google sign-in is faked: an ID token is an unsigned JWT made by test/phone.js, "checked" by the fake tokeninfo.
 const fs = require('fs'), vm = require('vm'), crypto = require('crypto');
 
 function parseCSV(text) {
@@ -37,15 +38,47 @@ function makeSheet(name, grid) {
   return sheet;
 }
 
-function load(csvPath, gsPath) {
+const signed = buf => Array.from(buf).map(b => b > 127 ? b - 256 : b);
+const bytes = x => typeof x === 'string' ? Buffer.from(x, 'utf8') : Buffer.from(x.map(b => b & 255));
+const b64url = buf => buf.toString('base64').replace(/\+/g, '-').replace(/\//g, '_');
+
+/**
+ * share: { owner, editors: [], viewers: [] } — the sheet's Share list (change it at any time; call clearCache()).
+ * gsPaths: the .gs files, loaded in order into one global scope like one Apps Script project.
+ * clientId: replaces the SA_CLIENT_ID line, like deploy.js does.
+ */
+function load(csvPath, gsPaths, opts) {
+  const o = opts || {};
   const grid = parseCSV(fs.readFileSync(csvPath, 'utf8').replace(/\n$/, ''));
   const sheet = makeSheet('Entrada', grid);
-  const props = {}; const triggers = [];
+  const props = {}; const triggers = []; let cache = {};
+  const share = o.share || { owner: 'owner@example.com', editors: [], viewers: [] };
+  const user = m => ({ getEmail: () => m });
+  const ss = { getSheetByName: n => n === 'Entrada' ? sheet : null, getId: () => 'test-sheet',
+    getUrl: () => 'https://docs.google.com/spreadsheets/d/test-sheet/edit' };
   const ctx = {
-    SpreadsheetApp: { getActiveSpreadsheet: () => ({ getSheetByName: n => n === 'Entrada' ? sheet : null }) },
-    PropertiesService: { getScriptProperties: () => ({ getProperty: k => props[k] || null, setProperty: (k, v) => { props[k] = v; } }) },
+    SpreadsheetApp: { getActiveSpreadsheet: () => ss, openById: () => ss },
+    DriveApp: { getFileById: () => ({ getOwner: () => user(share.owner), getEditors: () => share.editors.map(user),
+      getViewers: () => share.viewers.map(user) }) },
+    PropertiesService: { getScriptProperties: () => ({ getProperty: k => props[k] || null, setProperty: (k, v) => { props[k] = v; },
+      deleteProperty: k => { delete props[k]; } }) },
+    CacheService: { getScriptCache: () => ({ get: k => (k in cache ? cache[k] : null), put: (k, v) => { cache[k] = v; } }) },
     LockService: { getScriptLock: () => ({ waitLock() {}, releaseLock() {} }) },
-    Utilities: { getUuid: () => crypto.randomUUID() },
+    UrlFetchApp: { fetch: url => {   // tokeninfo: the fake ID token's payload, if it has not expired
+      const tok = decodeURIComponent(new URL(url).searchParams.get('id_token') || '');
+      let p = null; try { p = JSON.parse(Buffer.from(tok.split('.')[1], 'base64url').toString('utf8')); } catch (e) { }
+      const ok = p && p.exp * 1000 > Date.now();
+      return { getResponseCode: () => ok ? 200 : 400, getContentText: () => JSON.stringify(ok ? p : { error: 'invalid_token' }) };
+    } },
+    Utilities: {
+      getUuid: () => crypto.randomUUID(),
+      base64EncodeWebSafe: x => b64url(bytes(x)),
+      base64DecodeWebSafe: s => signed(Buffer.from(s.replace(/-/g, '+').replace(/_/g, '/'), 'base64')),
+      newBlob: b => ({ getDataAsString: () => bytes(b).toString('utf8') }),
+      computeHmacSha256Signature: (v, k) => signed(crypto.createHmac('sha256', k).update(v).digest()),
+      DigestAlgorithm: { SHA_256: 'sha256' },
+      computeDigest: (alg, s) => signed(crypto.createHash(alg).update(s).digest())
+    },
     ContentService: {
       MimeType: { JSON: 'json' },
       createTextOutput: s => ({ text: s, setMimeType() { return this; } })
@@ -58,8 +91,13 @@ function load(csvPath, gsPath) {
     JSON, String, Number, Date, Math, Object, Error
   };
   vm.createContext(ctx);
-  vm.runInContext(fs.readFileSync(gsPath, 'utf8'), ctx);
-  return { ctx, sheet, props, triggers };
+  [].concat(gsPaths).forEach(f => {
+    let src = fs.readFileSync(f, 'utf8');
+    if (o.clientId) src = src.replace(/^var SA_CLIENT_ID = '[^']*';/m, "var SA_CLIENT_ID = '" + o.clientId + "';");
+    vm.runInContext(src, ctx, { filename: f });
+  });
+  return { ctx, sheet, props, triggers, share, clearCache: () => { cache = {}; } };
 }
+
 
 module.exports = { load, parseCSV };

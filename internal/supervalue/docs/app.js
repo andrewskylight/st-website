@@ -2,7 +2,7 @@
 (function () {
   'use strict';
 
-  var VERSION = '1.6.0';
+  var VERSION = '2.0.0';
 
   // ---------- text ----------
   var T = {
@@ -13,11 +13,13 @@
       setUp: 'Set up', syncing: 'Syncing…', waiting: 'waiting', offline: 'Offline',
       synced: 'Synced', never: 'not yet', save: 'Save', cancel: 'Cancel', qty: 'Quantity',
       area: 'Section', side: 'Side', pos: 'Along the isle', level: 'Shelf', none: '—',
-      other: 'Other…', settings: 'Settings', url: 'Sheet script URL', key: 'App key',
-      pasteLink: 'Or paste a setup link', copyLink: 'Copy setup link for the other phone',
-      copied: 'Setup link copied', syncNow: 'Sync now', reset: 'Clear data on this phone',
+      other: 'Other…', settings: 'Settings', syncNow: 'Sync now',
+      signIn: 'Sign in', signInHint: 'Sign in with the Google account the Super Value sheet is shared with.',
+      signedInAs: 'Signed in as', signOut: 'Sign out', openSheet: 'Open the sheet',
+      notShared: 'The Super Value sheet is not shared with {e}. Ask the owner to share it with you, or sign in with another account.',
+      viewOnly: 'View only: {e} can see the list but not change it. Ask the owner for edit access.', viewOnlyShort: 'View only', reset: 'Clear data on this phone',
       resetConfirm: 'Delete the list on this phone? Unsynced changes will be lost.',
-      saved: 'Saved', welcome: 'Connect this phone to the Google Sheet once while you have internet. After that the list works offline.',
+      saved: 'Saved', welcome: 'Sign in with Google once while you have internet. After that the list works offline.',
       lastSync: 'Last sync', pending: 'Changes waiting to sync', boat: 'Boat', done: 'done',
       emptyShop: 'Nothing on the list. Add quantities in “All items”.', close: 'Close',
       syncError: 'Sync failed',
@@ -32,11 +34,13 @@
       setUp: 'Configurar', syncing: 'Sincronizando…', waiting: 'pendientes', offline: 'Sin conexión',
       synced: 'Sincronizado', never: 'todavía no', save: 'Guardar', cancel: 'Cancelar', qty: 'Cantidad',
       area: 'Sección', side: 'Lado', pos: 'En el pasillo', level: 'Estante', none: '—',
-      other: 'Otro…', settings: 'Ajustes', url: 'URL del script de la hoja', key: 'Clave',
-      pasteLink: 'O pegue un enlace de configuración', copyLink: 'Copiar enlace para el otro teléfono',
-      copied: 'Enlace copiado', syncNow: 'Sincronizar', reset: 'Borrar datos de este teléfono',
+      other: 'Otro…', settings: 'Ajustes', syncNow: 'Sincronizar',
+      signIn: 'Iniciar sesión', signInHint: 'Inicie sesión con la cuenta de Google con la que se compartió la hoja Super Value.',
+      signedInAs: 'Sesión iniciada como', signOut: 'Cerrar sesión', openSheet: 'Abrir la hoja',
+      notShared: 'La hoja Super Value no está compartida con {e}. Pida al dueño que se la comparta, o inicie sesión con otra cuenta.',
+      viewOnly: 'Solo lectura: {e} puede ver la lista pero no cambiarla. Pida permiso de edición al dueño.', viewOnlyShort: 'Solo lectura', reset: 'Borrar datos de este teléfono',
       resetConfirm: '¿Borrar la lista de este teléfono? Se perderán los cambios no sincronizados.',
-      saved: 'Guardado', welcome: 'Conecte este teléfono a la hoja de Google una vez con internet. Después la lista funciona sin conexión.',
+      saved: 'Guardado', welcome: 'Inicie sesión con Google una vez con internet. Después la lista funciona sin conexión.',
       lastSync: 'Última sincronización', pending: 'Cambios por sincronizar', boat: 'Barco', done: 'listos',
       emptyShop: 'La lista está vacía. Agregue cantidades en “Todos”.', close: 'Cerrar',
       syncError: 'Error al sincronizar',
@@ -67,7 +71,6 @@
   function store(k, v) { try { localStorage.setItem('sva.' + k, JSON.stringify(v)); } catch (e) { /* storage full or blocked */ } }
 
   var S = {
-    cfg: load('cfg', { url: '', key: '' }),
     items: load('items', []),
     outbox: load('outbox', []),
     checked: load('checked', {}),
@@ -76,11 +79,32 @@
     hideDone: load('hideDone', false),
     lastSync: load('lastSync', 0),
     trip: load('trip', null),
+    canEdit: load('canEdit', true),     // false: the sheet is shared with this account as viewer
+    email: load('email', ''),
+    sheetUrl: load('sheetUrl', ''),
+    auth: '',                          // '' | 'signin' (needs Google sign-in) | 'not_shared'
     syncing: false, lastError: null, query: ''
   };
   function persist() {
-    store('cfg', S.cfg); store('items', S.items); store('outbox', S.outbox); store('checked', S.checked);
+    store('items', S.items); store('outbox', S.outbox); store('checked', S.checked);
     store('lang', S.lang); store('tab', S.tab); store('hideDone', S.hideDone); store('lastSync', S.lastSync); store('trip', S.trip);
+    store('canEdit', S.canEdit); store('email', S.email); store('sheetUrl', S.sheetUrl);
+  }
+  try { localStorage.removeItem('sva.cfg'); } catch (e) { }   // 1.x: script URL + app key, no longer used
+
+  // ---------- Google sign-in + the sheet (shared code: google-sheet.js) ----------
+  var CFG = window.APP_CONFIG || {};
+  var sheet = window.GoogleSheet.connect({
+    clientId: CFG.clientId, scriptUrl: CFG.scriptUrl, storagePrefix: 'sva.gs.',
+    onSignIn: function () { S.auth = ''; render(); sync(true); },
+    onReady: function () { render(); if (!sheet.signedIn()) sheet.signIn(); }
+  });
+  function signedIn() { return sheet.signedIn() && S.auth !== 'not_shared'; }
+  /** False (with a message) when this account may only look at the list. */
+  function mayEdit() {
+    if (S.canEdit !== false) return true;
+    toast(t('viewOnly').replace('{e}', S.email || sheet.email()));
+    return false;
   }
 
   // ---------- helpers ----------
@@ -124,6 +148,7 @@
   }
 
   function queue(id, field, value) {
+    if (!mayEdit()) { render(); return; }
     S.outbox = S.outbox.filter(function (c) { return !(c.id === id && c.field === field); });
     S.outbox.push({ id: id, field: field, value: value, ts: Date.now() });
     persist(); render(); scheduleSync();
@@ -197,9 +222,16 @@
     });
     renderSync();
     var main = $('#main');
+    var fab0 = $('#addFab'); if (fab0) fab0.hidden = true;
+    if (S.auth === 'not_shared' || (!S.items.length && !signedIn())) {
+      main.innerHTML = '<section class="card welcome"><p>' +
+        esc(S.auth === 'not_shared' ? t('notShared').replace('{e}', S.email) : t('welcome')) + '</p>' +
+        '<div class="gbtn" id="gbtnMain"></div></section>';
+      sheet.renderButton($('#gbtnMain'), { lang: S.lang });
+      return;
+    }
     if (!S.items.length) {
-      main.innerHTML = '<section class="card welcome"><p>' + esc(t('welcome')) + '</p>' +
-        '<button type="button" class="primary" data-act="open-settings">' + esc(t('setUp')) + '</button></section>';
+      main.innerHTML = '<section class="card welcome"><p>' + esc(S.syncing ? t('syncing') : (S.lastError ? t('syncError') + ': ' + S.lastError : t('syncing'))) + '</p></section>';
       return;
     }
     var fab = $('#addFab');
@@ -210,12 +242,13 @@
 
   function renderSync() {
     var b = $('#syncBtn'), n = S.outbox.length, txt, cls = '';
-    if (!S.cfg.url) { txt = t('setUp'); cls = 'warn'; }
+    if (!signedIn()) { txt = t('signIn'); cls = 'warn'; }
     else if (S.syncing) { txt = t('syncing'); }
     else if (S.lastError && n) { txt = t('offline') + ' · ' + n + ' ' + t('waiting'); cls = 'warn'; }
     else if (n) { txt = n + ' ' + t('waiting'); cls = 'warn'; }
     else if (S.lastError) { txt = t('offline'); cls = 'muted'; }
     else { txt = '✓ ' + ago(S.lastSync); cls = 'ok'; }
+    if (S.canEdit === false && signedIn() && cls === 'ok') { txt = t('viewOnlyShort'); }   // the list is up to date; just say it can't be changed
     b.textContent = txt; b.className = 'pill ' + cls;
   }
 
@@ -456,76 +489,80 @@
   });
 
   // ---------- settings ----------
-  function setupLink() {
-    var payload = btoa(unescape(encodeURIComponent(JSON.stringify(S.cfg))));
-    return location.origin + location.pathname + '#setup=' + payload;
-  }
-  function parseSetup(text) {
-    var m = /#?setup=([A-Za-z0-9+/=_-]+)/.exec(text || '');
-    if (!m) return null;
-    try { var c = JSON.parse(decodeURIComponent(escape(atob(m[1])))); if (c && c.url) return { url: c.url, key: c.key || '' }; } catch (e) { }
-    return null;
-  }
   function openSettings() {
+    var who = signedIn() ? (S.email || sheet.email()) : '';
     var h = '<form method="dialog" class="sheet">' +
       '<header><h3>' + esc(t('settings')) + '</h3></header>' +
-      '<label class="lbl" for="cfgUrl">' + esc(t('url')) + '</label><input id="cfgUrl" type="url" value="' + esc(S.cfg.url) + '" placeholder="https://script.google.com/macros/s/…/exec">' +
-      '<label class="lbl" for="cfgKey">' + esc(t('key')) + '</label><input id="cfgKey" type="text" autocomplete="off" value="' + esc(S.cfg.key) + '">' +
-      '<label class="lbl" for="cfgLink">' + esc(t('pasteLink')) + '</label><input id="cfgLink" type="text" autocomplete="off" placeholder="https://…#setup=…">' +
+      (who ? '<p>' + esc(t('signedInAs')) + ' <b>' + esc(who) + '</b>' +
+        (S.canEdit === false ? '<br><span class="meta">' + esc(t('viewOnly').replace('{e}', who)) + '</span>' : '') + '</p>'
+        : '<p>' + esc(S.auth === 'not_shared' ? t('notShared').replace('{e}', S.email) : t('signInHint')) + '</p><div class="gbtn" id="gbtnSettings"></div>') +
       '<p class="meta">' + esc(t('lastSync')) + ': ' + esc(ago(S.lastSync)) + ' · ' + esc(t('pending')) + ': ' + S.outbox.length +
       (S.lastError ? '<br><span class="err">' + esc(t('syncError')) + ': ' + esc(S.lastError) + '</span>' : '') + '</p>' +
       '<div class="actions col">' +
-      '<button type="button" class="primary" data-act="save-settings">' + esc(t('save')) + ' &amp; ' + esc(t('syncNow')) + '</button>' +
-      (S.cfg.url ? '<button type="button" data-act="copy-link">' + esc(t('copyLink')) + '</button>' : '') +
+      (who ? '<button type="button" class="primary" data-act="sync-now">' + esc(t('syncNow')) + '</button>' : '') +
+      (who && S.sheetUrl ? '<a class="button" href="' + esc(S.sheetUrl) + '" target="_blank" rel="noopener">' + esc(t('openSheet')) + '</a>' : '') +
+      (who ? '<button type="button" data-act="sign-out">' + esc(t('signOut')) + '</button>' : '') +
       '<button type="button" data-act="close">' + esc(t('close')) + '</button>' +
       '<button type="button" class="link danger" data-act="reset">' + esc(t('reset')) + '</button></div>' +
       '<p class="meta">v' + VERSION + '</p></form>';
     $('#settings').innerHTML = h;
+    if (!who) sheet.renderButton($('#gbtnSettings'), { lang: S.lang });
     $('#settings').showModal();
   }
   $('#settings').addEventListener('click', function (e) {
     var b = e.target.closest('button'); if (!b) return;
     var dlg = $('#settings'), act = b.dataset.act;
     if (act === 'close') dlg.close();
-    if (act === 'save-settings') {
-      var fromLink = parseSetup($('#cfgLink').value);
-      S.cfg = fromLink || { url: $('#cfgUrl').value.trim(), key: $('#cfgKey').value.trim() };
-      persist(); dlg.close(); render(); sync(true);
-    }
-    if (act === 'copy-link') {
-      var link = setupLink();
-      (navigator.clipboard ? navigator.clipboard.writeText(link) : Promise.reject())
-        .then(function () { toast(t('copied')); }, function () { window.prompt(t('copyLink'), link); });
+    if (act === 'sync-now') { dlg.close(); sync(true); }
+    if (act === 'sign-out') {
+      sheet.signOut(); S.auth = 'signin'; S.email = ''; S.canEdit = true; persist(); dlg.close(); render();
     }
     if (act === 'reset' && window.confirm(t('resetConfirm'))) {
       S.items = []; S.outbox = []; S.checked = {}; S.lastSync = 0; persist(); dlg.close(); render(); sync(true);
     }
   });
+  // Google sign-in finished while the settings were open
+  function closeSettingsIfSignedIn() { var d = $('#settings'); if (d.open && signedIn()) d.close(); }
 
   // ---------- sync ----------
-  function fetchJSON(url, body) {
-    var ctrl = window.AbortController ? new AbortController() : null;
-    var timer = setTimeout(function () { if (ctrl) ctrl.abort(); }, 25000);
-    return fetch(url, {
-      method: 'POST', redirect: 'follow', signal: ctrl ? ctrl.signal : undefined,
-      headers: { 'Content-Type': 'text/plain;charset=utf-8' },   // "simple" request: no CORS preflight
-      body: JSON.stringify(body)
-    }).then(function (r) {
-      if (!r.ok) throw new Error('HTTP ' + r.status);
-      return r.json();
-    }).finally(function () { clearTimeout(timer); });
+  function withTimeout(p, ms) {
+    return new Promise(function (resolve, reject) {
+      var timer = setTimeout(function () { reject(new Error('Timed out')); }, ms);
+      p.then(function (v) { clearTimeout(timer); resolve(v); }, function (e) { clearTimeout(timer); reject(e); });
+    });
   }
 
   var syncTimer = null, syncP = Promise.resolve();
   function scheduleSync() { clearTimeout(syncTimer); syncTimer = setTimeout(sync, 1500); }
 
   function sync(manual) {
-    if (!S.cfg.url) return Promise.resolve();
+    if (!sheet.signedIn()) { if (S.auth !== 'not_shared') S.auth = 'signin'; renderSync(); return Promise.resolve(); }
     if (S.syncing) return syncP.then(function () { return S.outbox.length ? sync(manual) : null; });   // wait, then send what's left
     S.syncing = true; renderSync();
-    var batch = S.outbox.slice();
-    return (syncP = fetchJSON(S.cfg.url, { key: S.cfg.key, changes: batch }).then(function (data) {
-      if (!data || !data.ok) throw new Error((data && data.error) || 'Bad response');
+    // editors send their queued changes (the answer has the fresh list); viewers and empty outboxes just read
+    var batch = S.canEdit === false ? [] : S.outbox.slice();
+    var again = false;
+    var req = batch.length ? sheet.write({ action: 'sync', changes: batch }) : sheet.read();
+    return (syncP = withTimeout(req, 25000).then(function (data) {
+      if (!data) throw new Error('Bad response');
+      if (!data.ok) {
+        if (data.code === 'signin') { S.auth = 'signin'; S.lastError = null; return; }
+        if (data.code === 'not_shared') {          // access removed (or never given): drop this phone's copy
+          S.auth = 'not_shared'; S.email = data.email || S.email;
+          S.items = []; S.outbox = []; S.checked = {}; S.lastSync = 0; S.lastError = null; S.canEdit = true;
+          return;
+        }
+        if (data.code === 'not_editor') {          // can look, not change: these changes can never be saved
+          S.canEdit = false; S.email = data.email || S.email; S.outbox = []; again = true;
+          toast(t('viewOnly').replace('{e}', S.email));
+          return;
+        }
+        throw new Error(data.error || 'Bad response');
+      }
+      S.auth = '';
+      if (data.user && data.user.email) S.email = data.user.email;
+      if (data.sheetUrl) S.sheetUrl = data.sheetUrl;
+      if (typeof data.canEdit === 'boolean') S.canEdit = data.canEdit; else if (batch.length) S.canEdit = true;
       S.items = data.items || [];
       var ids = {}; S.items.forEach(function (i) { ids[i.id] = 1; });
       // a new item the sheet did not create (old script) stays queued, with its edits
@@ -541,8 +578,10 @@
       if (manual === true && navigator.onLine !== false) toast(t('syncError') + ': ' + S.lastError);
     }).then(function () {
       S.syncing = false; persist();
+      closeSettingsIfSignedIn();
       var active = document.activeElement;
       if (!(active && active.id === 'search')) render(); else { renderSync(); renderAllList(); }
+      if (again) return sync(manual);
     }));
   }
 
@@ -551,21 +590,21 @@
     var b = e.target.closest('button'); if (!b || b.closest('dialog')) return;
     if (b.dataset.lang) { S.lang = b.dataset.lang; persist(); $('#main').innerHTML = ''; render(); return; }
     if (b.dataset.tab) { S.tab = b.dataset.tab; persist(); $('#main').innerHTML = ''; render(); window.scrollTo(0, 0); return; }
-    if (b.id === 'syncBtn') { if (!S.cfg.url) openSettings(); else sync(true); return; }
+    if (b.id === 'syncBtn') { if (!signedIn()) openSettings(); else sync(true); return; }
     if (b.id === 'settingsBtn' || b.dataset.act === 'open-settings') { openSettings(); return; }
     var act = b.dataset.act, li = b.closest('[data-id]'), id = li && li.dataset.id;
     if (act === 'check') {
       if (S.checked[id]) delete S.checked[id]; else S.checked[id] = true;
       persist(); render(); return;
     }
-    if (act === 'edit') { openEditor(id); return; }
+    if (act === 'edit') { if (mayEdit()) openEditor(id); return; }
     if (act === 'plus' || act === 'minus') {
       var it = view().filter(function (x) { return x.id === id; })[0];
       var q = Math.max(0, num(it.qty) + (act === 'plus' ? 1 : -1));
       queue(id, 'qty', q); return;
     }
-    if (act === 'new-list') { openTrip(); return; }
-    if (act === 'add-item') { openAdd(b.dataset.loc || '', b.dataset.group || ''); return; }
+    if (act === 'new-list') { if (mayEdit()) openTrip(); return; }
+    if (act === 'add-item') { if (mayEdit()) openAdd(b.dataset.loc || '', b.dataset.group || ''); return; }
     if (act === 'check-all') {
       var gk = b.dataset.group;
       var inGroup = view().filter(function (it) { return num(it.qty) > 0 && groupKey(it) === gk; });
@@ -582,12 +621,8 @@
   setInterval(function () { if (!document.hidden) { if (S.outbox.length) sync(); else renderSync(); } }, 60000);
   setInterval(function () { if (!document.hidden) sync(); }, 5 * 60000);
 
-  // Setup link opened directly (e.g. tapped in a message)
-  var fromHash = parseSetup(location.hash);
-  if (fromHash) {
-    S.cfg = fromHash; persist();
-    history.replaceState(null, '', location.pathname + location.search);
-  }
+  // 1.x setup links (#setup=…) are no longer needed: just tidy the address bar
+  if (/setup=/.test(location.hash)) history.replaceState(null, '', location.pathname + location.search);
 
   if ('serviceWorker' in navigator) {
     navigator.serviceWorker.register('sw.js').catch(function () { /* app still works online */ });

@@ -1,16 +1,13 @@
 /**
- * SuperValue shopping app — sync endpoint for the "Entrada" sheet.
+ * SuperValue shopping app — what the app reads from and writes to the "Entrada" tab.
  *
- * Add this as a NEW file in the sheet's Apps Script project
- * (Extensions → Apps Script → + → Script). It does not touch any existing code.
+ * Sign-in and access are handled by the shared SheetAccess file next to this one
+ * (Google sign-in; only people the sheet is shared with get in; viewers read, owner/editors write).
+ * Both files are pushed by `node gas/deploy.js` (see SETUP.md). The existing Code.gs is not touched.
  *
- * One-time setup:
- *   1. Select the function `svaSetup` in the toolbar and click Run (approve access).
- *      It adds two helper columns to Entrada ("App ID", "App Sync"), creates an
- *      edit trigger and prints the app key in the Execution log.
- *   2. Deploy → New deployment → Web app.
- *      Execute as: Me.  Who has access: Anyone.  Copy the Web app URL.
- *   3. In the phone app: Settings → paste the URL and the key.
+ * One-time, after the first deploy: in Apps Script pick `svaSetup` → Run and approve.
+ * It checks the sign-in settings, adds the helper columns "App ID" and "App Sync" to Entrada
+ * if missing, makes sure the edit trigger exists and removes the old app key.
  *
  * Rules:
  *   - Rows are matched by "App ID", so renaming or re-sorting rows is safe.
@@ -39,34 +36,27 @@ var SVA_COLUMNS = {
 // Fields the app is allowed to change
 var SVA_EDITABLE = ['qty', 'aisle', 'area', 'side', 'pos', 'level'];
 
-// ---------- web endpoints ----------
+// ---------- what the app can do (used by SheetAccess doGet / doPost) ----------
 
-function doGet(e) {
-  return svaHandle_(function () {
-    svaCheckKey_(e && e.parameter && e.parameter.key);
-    return { ok: true, items: svaReadItems_(), serverTime: Date.now() };
-  });
-}
-
-function doPost(e) {
-  return svaHandle_(function () {
-    var body = JSON.parse((e && e.postData && e.postData.contents) || '{}');
-    svaCheckKey_(body.key);
-    var result = svaApplyChanges_(body.changes || []);
-    return { ok: true, applied: result.applied, skipped: result.skipped,
-             items: svaReadItems_(), serverTime: Date.now() };
-  });
-}
+var SHEET_APP = {
+  // every load: all items
+  read: function (params, user) {
+    return { items: svaReadItems_() };
+  },
+  actions: {
+    // owner and editors only: apply the phone's queued changes, answer with the fresh list
+    sync: function (body, user) {
+      var result = svaApplyChanges_(body.changes || []);
+      return { applied: result.applied, skipped: result.skipped, items: svaReadItems_() };
+    }
+  }
+};
 
 // ---------- setup + trigger ----------
 
 function svaSetup() {
-  var props = PropertiesService.getScriptProperties();
-  var key = props.getProperty('APP_KEY');
-  if (!key) {
-    key = Utilities.getUuid().replace(/-/g, '').slice(0, 16);
-    props.setProperty('APP_KEY', key);
-  }
+  var people = saSetup_();                                   // checks SA_CLIENT_ID, asks for permissions
+  PropertiesService.getScriptProperties().deleteProperty('APP_KEY');   // the old app key is no longer used
   var cols = svaColumns_(true);
   svaEnsureIds_(cols);
 
@@ -77,8 +67,8 @@ function svaSetup() {
   });
   if (!exists) ScriptApp.newTrigger('svaOnEdit').forSpreadsheet(ss).onEdit().create();
 
-  Logger.log('Setup done. App key: ' + key);
-  return key;
+  Logger.log('Setup done. People who can use the app (from the Share list): ' + people.join(', '));
+  return people;
 }
 
 /** Stamps manual sheet edits so the newest change wins against phone edits. */
@@ -106,19 +96,6 @@ function svaOnEdit(e) {
 }
 
 // ---------- internals ----------
-
-function svaHandle_(fn) {
-  var out;
-  try { out = fn(); } catch (err) { out = { ok: false, error: String(err && err.message || err) }; }
-  return ContentService.createTextOutput(JSON.stringify(out))
-    .setMimeType(ContentService.MimeType.JSON);
-}
-
-function svaCheckKey_(key) {
-  var expected = PropertiesService.getScriptProperties().getProperty('APP_KEY');
-  if (!expected) throw new Error('Not set up: run svaSetup first');
-  if (String(key || '') !== expected) throw new Error('Wrong app key');
-}
 
 function svaSheet_() {
   var sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(SVA_SHEET);
