@@ -29,7 +29,7 @@ SKIP_FILES = {"sw.js", "build-app.py", "compress-images.py", "claude.md", "CLAUD
 # folder -> names (files or sub-folders) directly inside it that belong to the app
 SEPARATE_APPS = {
     "maintenance": {"index.html", "app.js", "config.js", "styles.css", "sw.js",
-                    "manifest.webmanifest", "maintenance-eng.html", "maintenance-spa.html",
+                    "manifest.webmanifest",
                     "icons", "gas", "test"},
 }
 CACHE_EXT = {".html", ".css", ".js", ".png", ".jpg", ".jpeg", ".gif", ".svg",

@@ -51,9 +51,7 @@
 
 ## maintenance
 
-- collect any specific rules about maintenance section here
-- maintenance will soon include pictures
-- proof read and suggest edits to source maintenance-master.md file
-- The master maintenance list now lives in the Google Sheet "Maintenance" (tabs Current, Log, Translations)
-- `maintenance/index.html` is a web app that reads the sheet (see `maintenance/SETUP.md`); `maintenance-eng.html` / `maintenance-spa.html` only redirect to it
-- Do not hand-edit maintenance HTML from `_md/maintenance/maintenance-master.md` anymore
+- The maintenance list is a web app: `maintenance/index.html` (`?lang=en` / `?lang=es`), reading the Google Sheet "Maintenance" (tabs Current, Log, Translations). Setup and deployment: `maintenance/SETUP.md`
+- Change the list in the sheet or the app, not in HTML or Markdown
+- `maintenance/` still holds regular ENG/ESP reference pages (oil change, Raymarine ACU-400) built from `_md/maintenance/`; the rules above apply to them
+- The old master list (`maintenance-master.md`) and its ENG/ESP pages are archived in `_md/maintenance/archive/`: do not edit or rebuild them

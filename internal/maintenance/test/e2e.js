@@ -178,13 +178,12 @@ async function newPhone(browser, tokens) {
   ok(await b.locator('.item').count() === 0, 'stranger@gmail.com sees no data (Spanish message via ?lang=es)');
   ok((await b.textContent('#main')).includes('stranger@gmail.com'), 'message names the signed-in account');
 
-  // 10. old URLs redirect into the app; silent sign-in on return
+  // 10. silent sign-in on return
   const { page: c } = await newPhone(browser, tokens);
-  await c.goto(APP + 'maintenance-eng.html');
+  await c.goto(APP + '?lang=en');
   await c.evaluate(() => { localStorage.setItem('test.auto', 'dave'); });
-  await c.goto(APP + 'maintenance-spa.html');
+  await c.goto(APP + '?lang=es');
   await c.waitForSelector('.section');
-  ok(new URL(c.url()).search === '?lang=es', 'maintenance-spa.html lands on ?lang=es: ' + c.url());
   ok(await c.locator('.section .name').first().textContent() === 'Monitoreo', 'returning user is signed in silently, in Spanish');
 
   // 11. bad / expired sign-in is refused by the script
