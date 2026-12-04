@@ -22,7 +22,7 @@ ROOT = os.path.dirname(os.path.abspath(__file__))   # .../internal
 URL_BASE = "/internal/"
 
 # Folders/files that are not part of the app.
-SKIP_DIRS = {"_md", "__pycache__"}
+SKIP_DIRS = {"_md", "__pycache__", "google-sheet"}   # google-sheet: shared code for the sheet apps, not pages
 SKIP_FILES = {"sw.js", "build-app.py", "compress-images.py", "claude.md", "CLAUDE.md"}
 # Separate installable apps inside internal/ that have their own manifest and
 # service worker. Their files get no app tags and are not cached by sw.js.

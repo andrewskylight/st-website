@@ -25,9 +25,12 @@ You need to be signed in as the sheet's owner (andrew@sailtomorrow.com) for step
 
 ## 2. Add the script to the sheet
 1. Open the Maintenance sheet → **Extensions → Apps Script**.
-2. Click **+** next to "Files" → **Script**, name it `MaintenanceApp`.
-3. Delete what's in the new file, paste in all of `gas/MaintenanceApp.gs`.
-4. On the line `var MA_CLIENT_ID = '...'`, paste your Client ID between the quotes. Click **Save**.
+2. Click **+** next to "Files" → **Script**, name it `SheetAccess`. Delete what's in it and paste in all of
+   `internal/google-sheet/SheetAccess.gs` (the shared sign-in and access part).
+   On the line `var SA_CLIENT_ID = '...'`, paste your Client ID between the quotes.
+3. Click **+** again → **Script**, name it `MaintenanceApp`, and paste in all of `gas/MaintenanceApp.gs`.
+4. Click **Save**. (If the project has a `Code` file with its own `doGet` or `doPost`, the web app can't
+   have two: remove them from `Code`.)
 5. In the function dropdown pick **maSetup** → **Run**.
    Google asks for permission → choose your account → *Advanced* → *Go to … (unsafe)* → **Allow**.
    (It says "unsafe" only because it's your own unpublished script. It needs to read the sheet,
@@ -86,20 +89,21 @@ Commit and push. After a minute the app is at <https://sailtomorrow.com/internal
   Parts?, Desc-SPA). Adding columns or moving them is safe. Keep the tab names Current, Log and Translations.
 - **Staying signed in:** a Google sign-in lasts only 1 hour, so the script gives each phone its own sign-in
   that lasts **30 days** and is renewed every time the app refreshes. A phone that opens the app at least
-  once a month never has to sign in again. Change `MA_SESSION_DAYS` in the script to make it longer or shorter.
+  once a month never has to sign in again. Add `sessionDays: 60` (or any number) to `SHEET_APP` in `gas/MaintenanceApp.gs` to make it longer or shorter.
   Removing someone from the Share list still locks them out within about 5 minutes.
   To sign out every phone at once (say a phone is lost), run **maSignOutEveryone** in the Apps Script editor.
 - Sharing with a Google Group doesn't count. The script sees individual people only.
 
 ## Updating the script
-When `gas/MaintenanceApp.gs` changes, deploy it from your computer with one command
+When `gas/MaintenanceApp.gs` or the shared `internal/google-sheet/SheetAccess.gs` changes, deploy from your computer with one command
 (from the `internal/maintenance/gas` folder):
 ```
 node deploy.js
 ```
 It puts the new code into the sheet's Apps Script project (with your Client ID from `config.js` filled in),
 makes a new version and moves the existing web app deployment to it, so the URL stays the same.
-Only the `MaintenanceApp` file is replaced; any other script files in the sheet are left alone.
+Only the `SheetAccess` and `MaintenanceApp` files are replaced (`SheetAccess` is added the first time);
+any other script files in the sheet are left alone.
 Afterwards it calls the web app to check it answers.
 
 Other commands: `node deploy.js --dry-run` (show what would change), `node deploy.js status`
@@ -138,5 +142,5 @@ node test/server.js &      # app on :8081, fake Apps Script on :8091
 node test/e2e.js
 node test/deploy-test.js   # deploy.js against a fake Apps Script API
 ```
-`test/sheet.json` is a copy of the sheet's layout. `test/fakegas.js` runs `MaintenanceApp.gs` unchanged in Node,
+`test/sheet.json` is a copy of the sheet's layout. `test/fakegas.js` runs `SheetAccess.gs` + `MaintenanceApp.gs` unchanged in Node,
 with Google sign-in stubbed.

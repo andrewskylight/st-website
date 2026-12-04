@@ -1,4 +1,4 @@
-// Runs gas/deploy.js against a fake Apps Script API and Google token endpoint.
+// Runs gas/deploy.js (and so the shared google-sheet/deploy.js) against a fake Apps Script API and Google token endpoint.
 //   node test/deploy-test.js
 'use strict';
 const http = require('http'), fs = require('fs'), os = require('os'), path = require('path');
@@ -51,7 +51,7 @@ const srv = http.createServer((req, res) => {
 let home, port;
 function run(...args) {
   return new Promise(resolve => execFile(process.execPath, [DEPLOY, ...args], {
-    env: { ...process.env, MA_DEPLOY_HOME: home, MA_DEPLOY_API: 'http://127.0.0.1:' + port, MA_DEPLOY_TOKEN_URL: 'http://127.0.0.1:' + port + '/token' }
+    env: { ...process.env, SHEET_DEPLOY_HOME: home, SHEET_DEPLOY_API: 'http://127.0.0.1:' + port, SHEET_DEPLOY_TOKEN_URL: 'http://127.0.0.1:' + port + '/token' }
   }, (err, stdout, stderr) => resolve({ code: err ? err.code : 0, out: stdout + stderr })));
 }
 
@@ -63,7 +63,7 @@ function check(name, cond, extra) { if (!cond) { console.error('FAIL ' + name + 
   home = fs.mkdtempSync(path.join(os.tmpdir(), 'ma-deploy-'));
   const deployJson = path.join(root, 'gas', 'deploy.json');
   const savedDeployJson = fs.existsSync(deployJson) ? fs.readFileSync(deployJson) : null;
-  process.env.MA_DEPLOY_SKIP_CHECK = '1';   // the smoke test would call the real web app URL
+  process.env.SHEET_DEPLOY_SKIP_CHECK = '1';   // the smoke test would call the real web app URL
   try {
     if (savedDeployJson) fs.unlinkSync(deployJson);
     let r = await run();
@@ -83,11 +83,13 @@ function check(name, cond, extra) { if (!cond) { console.error('FAIL ' + name + 
 
     r = await run();
     const app = state.files.find(f => f.name === 'MaintenanceApp');
+    const shared = state.files.find(f => f.name === 'SheetAccess');
     const repoSrc = fs.readFileSync(path.join(root, 'gas', 'MaintenanceApp.gs'), 'utf8');
     check('deploy succeeds', r.code === 0, r.out);
-    check('MaintenanceApp replaced with repo code', app && app.source.includes('function maSetup') && app.source.length > repoSrc.length - 100);
-    check('client ID filled in from config.js', app.source.includes("var MA_CLIENT_ID = '" + CLIENT_ID + "';") && !app.source.includes('PASTE-YOUR'));
-    check('other files kept', state.files.length === 3 && state.files.find(f => f.name === 'Code').source.includes('owner\'s own code')
+    check('MaintenanceApp replaced with repo code', app && app.source === repoSrc);
+    check('shared SheetAccess added', shared && shared.type === 'SERVER_JS' && shared.source.includes('function doGet'));
+    check('client ID filled in from config.js', shared.source.includes("var SA_CLIENT_ID = '" + CLIENT_ID + "';") && !shared.source.includes('PASTE-YOUR'));
+    check('other files kept', state.files.length === 4 && state.files.find(f => f.name === 'Code').source.includes('owner\'s own code')
       && state.files.find(f => f.name === 'appsscript').source.includes('ANYONE_ANONYMOUS'));
     check('only name/type/source sent', state.files.every(f => Object.keys(f).sort().join() === 'name,source,type'));
     check('new version created and deployed', state.versions.length === 3 && state.deployedVersion === 3, r.out);
@@ -103,14 +105,14 @@ function check(name, cond, extra) { if (!cond) { console.error('FAIL ' + name + 
     check('status lists versions', r.code === 0 && /Deployed version: 2/.test(r.out) && /   4 /.test(r.out), r.out);
 
     // after-deploy check against a fake web app URL
-    delete process.env.MA_DEPLOY_SKIP_CHECK;
-    process.env.MA_DEPLOY_CHECK_URL = 'http://127.0.0.1:' + port + '/exec';
+    delete process.env.SHEET_DEPLOY_SKIP_CHECK;
+    process.env.SHEET_DEPLOY_CHECK_URL = 'http://127.0.0.1:' + port + '/exec';
     r = await run();
     check('after-deploy check passes on a signin answer', r.code === 0 && /Check OK/.test(r.out), r.out);
-    process.env.MA_DEPLOY_CHECK_URL = 'http://127.0.0.1:' + port + '/exec-auth';
+    process.env.SHEET_DEPLOY_CHECK_URL = 'http://127.0.0.1:' + port + '/exec-auth';
     r = await run();
     check('after-deploy check flags a permissions page', r.code === 2 && /maSetup/.test(r.out), r.out);
-    delete process.env.MA_DEPLOY_CHECK_URL;
+    delete process.env.SHEET_DEPLOY_CHECK_URL;
   } finally {
     if (savedDeployJson) fs.writeFileSync(deployJson, savedDeployJson); else if (fs.existsSync(deployJson)) fs.unlinkSync(deployJson);
     fs.rmSync(home, { recursive: true, force: true });

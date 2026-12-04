@@ -1,11 +1,12 @@
 /* Maintenance — view of the Maintenance Google Sheet, offline-capable.
  * Editors can also add, edit and reorder Current items; every change is made in the sheet itself.
  * Built on the SuperValue app pattern: Apps Script endpoint + static web app + localStorage copy.
- * Access: one-tap Google sign-in; the script only answers people the sheet is shared with. */
+ * Access: one-tap Google sign-in; the script only answers people the sheet is shared with.
+ * Signing in and talking to the sheet's script is done by the shared ../google-sheet/google-sheet.js. */
 (function () {
   'use strict';
 
-  var VERSION = '1.4.0';
+  var VERSION = '1.5.0';
   var CFG = window.MA_CONFIG || {};
 
   // ---------- text ----------
@@ -83,8 +84,6 @@
   var S = {
     data: load('data', null),          // last good answer from the sheet
     lastSync: load('lastSync', 0),
-    token: load('token', null),        // Google sign-in, lasts 1 hour: { t, exp, email }
-    session: load('session', null),    // the script's own sign-in, lasts weeks: { t, exp, email }
     lang: urlLang === 'es' || urlLang === 'en' ? urlLang
       : load('lang', (navigator.language || 'en').slice(0, 2) === 'es' ? 'es' : 'en'),
     closed: load('closed', {}),        // section title -> collapsed
@@ -132,14 +131,6 @@
     var opts = { month: 'short', day: 'numeric' };
     if (d.getFullYear() !== new Date().getFullYear()) opts.year = 'numeric';
     return d.toLocaleDateString(S.lang === 'es' ? 'es' : 'en', opts);
-  }
-  function decodeJwt(tok) {
-    try {
-      var p = tok.split('.')[1].replace(/-/g, '+').replace(/_/g, '/');
-      while (p.length % 4) p += '=';
-      return JSON.parse(decodeURIComponent(atob(p).split('').map(function (c) {
-        return '%' + ('00' + c.charCodeAt(0).toString(16)).slice(-2); }).join('')));
-    } catch (e) { return null; }
   }
 
   // ---------- translation ----------
@@ -322,7 +313,7 @@
   }
 
   function renderAccount() {
-    var who = (S.session && S.session.email) || (S.token && S.token.email);
+    var who = sheet.email();
     var d = S.data || {};
     $('#acct').innerHTML = '<form method="dialog" class="sheet">' +
       (who ? '<p class="meta">' + esc(t('signedInAs')) + '</p><p><strong>' + esc(who) + '</strong></p>' : '') +
@@ -334,41 +325,20 @@
       '<p class="meta">' + esc(t('updated')) + ': ' + esc(S.lastSync ? fmtTime(S.lastSync) : t('never')) + ' · ' + esc(t('version')) + ' ' + VERSION + '</p></form>';
   }
 
-  // ---------- Google sign-in ----------
-  var gisInit = false;
-  function gis() { return window.google && google.accounts && google.accounts.id; }
-  function initGis() {
-    if (gisInit || !gis() || !CFG.clientId) return !!gisInit;
-    google.accounts.id.initialize({
-      client_id: CFG.clientId, callback: onCredential, auto_select: true,
-      cancel_on_tap_outside: false, use_fedcm_for_prompt: true, itp_support: true
-    });
-    gisInit = true;
-    return true;
-  }
-  function renderButton() {
-    var el = $('#gbtn'); if (!el || !initGis()) return;
-    google.accounts.id.renderButton(el, { theme: 'filled_blue', size: 'large', shape: 'pill', text: 'signin_with',
-      locale: S.lang === 'es' ? 'es' : 'en' });
-  }
-  function askSignIn() { if (initGis()) google.accounts.id.prompt(); }
-  function tokenValid() { return !!S.token && S.token.exp * 1000 - 60000 > Date.now(); }
-  function sessionValid() { return !!S.session && S.session.exp * 1000 - 60000 > Date.now(); }
-  function signedIn() { return tokenValid() || sessionValid(); }
-  function dropSession() { S.session = null; store('session', null); }
-  function onCredential(resp) {
-    var p = decodeJwt(resp && resp.credential);
-    if (!p) return;
-    S.token = { t: resp.credential, exp: p.exp, email: String(p.email || '').toLowerCase() };
-    store('token', S.token);
-    if (S.state === 'not_shared' || S.state === 'signin') S.state = 'idle';
-    refresh();
-  }
-  window.__maGisReady = function () {
-    initGis();
-    if (!signedIn() && online()) askSignIn();
-    render();
-  };
+  // ---------- Google sign-in and the sheet's script (shared module) ----------
+  var sheet = GoogleSheet.connect({
+    clientId: CFG.clientId, scriptUrl: CFG.scriptUrl, storagePrefix: 'ma.',
+    onSignIn: function () {
+      if (S.state === 'not_shared' || S.state === 'signin') S.state = 'idle';
+      refresh();
+    },
+    onReady: function () {
+      if (!sheet.signedIn() && online()) sheet.signIn();
+      render();
+    }
+  });
+  function signedIn() { return sheet.signedIn(); }
+  function renderButton() { sheet.renderButton($('#gbtn'), { lang: S.lang }); }
 
   // ---------- loading ----------
   var inflight = null, refreshAfterSave = false;
@@ -377,47 +347,27 @@
     if (S.saving) { refreshAfterSave = true; return null; }   // a refresh now could undo an order that isn't saved yet
     if (inflight) return force ? inflight.then(function () { return refresh(force); }) : inflight;
     if (!online()) { render(); return null; }
-    if (!signedIn()) { S.state = 'signin'; render(); askSignIn(); return null; }
+    if (!signedIn()) { S.state = 'signin'; render(); sheet.signIn(); return null; }
     S.state = 'syncing'; renderSync();
-    // a fresh Google sign-in wins (it may be another account); otherwise use the long-lived session
-    var useSession = !tokenValid();
-    var url = CFG.scriptUrl + (CFG.scriptUrl.indexOf('?') >= 0 ? '&' : '?') +
-      (useSession ? 'session=' + encodeURIComponent(S.session.t) : 'idToken=' + encodeURIComponent(S.token.t));
-    var retry = false;
-    inflight = fetch(url, { method: 'GET', redirect: 'follow', cache: 'no-store' })
-      .then(function (r) { return r.json(); })
+    inflight = sheet.read()
       .then(function (res) {
         if (res.ok) {
           S.data = { current: res.current || [], log: res.log || [], translations: res.translations || [], sheetUrl: res.sheetUrl || '',
             canEdit: !!res.canEdit };
           S.lastSync = Date.now(); S.state = 'idle'; S.lastError = '';
           store('data', S.data); store('lastSync', S.lastSync);
-          keepSession(res);
           buildTr();
           if (force) toast(t('updated'));
         } else if (res.code === 'not_shared') {
-          S.state = 'not_shared'; S.blockedEmail = res.email || (S.token && S.token.email) || (S.session && S.session.email) || '';
-          S.token = null; store('token', null); dropSession();
+          S.state = 'not_shared'; S.blockedEmail = res.email || '';
           S.data = null; S.lastSync = 0; store('data', null); store('lastSync', 0);   // access removed: drop the copy
-          if (gis()) google.accounts.id.disableAutoSelect();
         } else if (res.code === 'signin') {
-          if (useSession) { dropSession(); retry = tokenValid(); }
-          else { S.token = null; store('token', null); }
-          if (!retry && !sessionValid()) { S.state = 'signin'; askSignIn(); }
-          else retry = true;
+          S.state = 'signin'; sheet.signIn();
         } else { S.state = 'error'; S.lastError = res.error || 'error'; }
       })
       .catch(function (e) { S.state = online() ? 'error' : 'idle'; S.lastError = String(e && e.message || e); })
-      .then(function () { inflight = null; if (retry) return refresh(force); render(); });
+      .then(function () { inflight = null; render(); });
     return inflight;
-  }
-
-  function keepSession(res) {
-    if (res.session && res.session.t) {   // renewed on every answer, so active phones stay signed in
-      S.session = { t: res.session.t, exp: res.session.exp, email: String(res.session.email || '').toLowerCase() };
-      store('session', S.session);
-      S.token = null; store('token', null);   // no longer needed
-    }
   }
 
   // ---------- reordering ----------
@@ -442,15 +392,11 @@
     var si = dirty.shift(), sec = S.data.current[si], sent = sec.items.slice();
     var body = { action: 'reorder', title: sec.title, titleRow: sec.row || 0,
       order: sent.map(function (it) { return { row: it.row, eng: it.eng }; }) };
-    if (tokenValid()) body.idToken = S.token.t; else body.session = S.session.t;
     S.saving = true; renderSync();
     var fail = null;
-    fetch(CFG.scriptUrl, { method: 'POST', redirect: 'follow', cache: 'no-store',
-      headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(body) })
-      .then(function (r) { return r.json(); })
+    sheet.write(body)
       .then(function (res) {
         if (!res.ok) { fail = res.code === 'changed' ? t('orderChanged') : res.code === 'not_editor' ? t('notEditor') : t('saveFailed'); return; }
-        keepSession(res);
         (res.rows || []).forEach(function (r, k) { if (sent[k]) sent[k].row = r; });   // the same objects, even if moved again since
         if (!dirty.length && res.current) {      // nothing else waiting: take the sheet's own view
           S.data.current = res.current; S.lastSync = Date.now(); store('lastSync', S.lastSync);
@@ -573,20 +519,16 @@
       body = { action: 'add', title: sec.title, titleRow: sec.row || 0, item: item };
       store('addSec', sec.title);
     }
-    if (tokenValid()) body.idToken = S.token.t; else body.session = S.session.t;
     var btn = f.querySelector('[type=submit]'); btn.disabled = true; btn.textContent = t('saving');
     formError('');
     S.saving = true; renderSync();
     var res = null;
-    fetch(CFG.scriptUrl, { method: 'POST', redirect: 'follow', cache: 'no-store',
-      headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(body) })
-      .then(function (r) { return r.json(); })
+    sheet.write(body)
       .then(function (r) { res = r; }, function () { res = null; })
       .then(function () {
         S.saving = false;
         if (btn.isConnected) { btn.disabled = false; btn.textContent = t('save'); }
         if (res && res.ok) {
-          keepSession(res);
           S.data.current = res.current || S.data.current; S.lastSync = Date.now();
           store('data', S.data); store('lastSync', S.lastSync);
           closeEditor(); toast(t(body.action === 'add' ? 'itemAdded' : 'itemSaved'));
@@ -616,9 +558,9 @@
   });
 
   function signOut() {
-    if (gis()) google.accounts.id.disableAutoSelect();
-    S.token = null; S.session = null; S.data = null; S.lastSync = 0; S.state = 'signin';
-    store('token', null); store('session', null); store('data', null); store('lastSync', 0);
+    sheet.signOut();
+    S.data = null; S.lastSync = 0; S.state = 'signin';
+    store('data', null); store('lastSync', 0);
     render();
   }
 
@@ -639,7 +581,7 @@
     if (act === 'add') { openEditor(null, 0); return; }
     if (act === 'edit') { openEditor(Number(a.dataset.s), Number(a.dataset.row)); return; }
     if (act === 'edit-cancel') { closeEditor(); return; }
-    if (act === 'switch') { signOut(); askSignIn(); }
+    if (act === 'switch') { signOut(); sheet.signIn(); }
     else if (act === 'refresh') { $('#acct').close(); refresh(true); }
     else if (act === 'signout') { $('#acct').close(); signOut(); }
     else if (act === 'close') $('#acct').close();
@@ -669,7 +611,6 @@
   buildTr();
   render();
   if (signedIn()) refresh();
-  else if (gis()) window.__maGisReady();
 
   window.__ma = { refresh: refresh, state: function () { return S; }, version: VERSION, saving: function () { return S.saving || dirty.length > 0; } };
 })();

@@ -3,7 +3,8 @@
 const http = require('http'), fs = require('fs'), path = require('path');
 const { load, CLIENT_ID } = require('./fakegas');
 const root = path.join(__dirname, '..');
-const gas = load(path.join(__dirname, 'sheet.json'), path.join(root, 'gas', 'MaintenanceApp.gs'));
+const shared = path.join(root, '..', 'google-sheet');
+const gas = load(path.join(__dirname, 'sheet.json'), [path.join(shared, 'SheetAccess.gs'), path.join(root, 'gas', 'MaintenanceApp.gs')]);
 let apiDown = false, calls = 0;
 
 const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.webmanifest': 'application/manifest+json' };
@@ -14,8 +15,10 @@ http.createServer((req, res) => {
     return res.end('window.MA_CONFIG = ' + JSON.stringify({ clientId: CLIENT_ID, scriptUrl: 'http://localhost:8091/exec' }) + ';');
   }
   if (p.endsWith('/')) p += 'index.html';
-  const f = path.join(root, p);
-  if (!f.startsWith(root)) { res.writeHead(403); return res.end(); }
+  // the app is served at /, so ../google-sheet/ (the shared module) is /google-sheet/ here
+  const base = p.startsWith('/google-sheet/') ? path.join(root, '..') : root;
+  const f = path.join(base, p);
+  if (!f.startsWith(base)) { res.writeHead(403); return res.end(); }
   fs.readFile(f, (err, data) => {
     if (err) { res.writeHead(404); return res.end('nf'); }
     res.writeHead(200, { 'Content-Type': types[path.extname(f)] || 'application/octet-stream', 'Cache-Control': 'no-cache' });

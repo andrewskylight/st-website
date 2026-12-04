@@ -1,4 +1,4 @@
-// Minimal Google Apps Script emulation to run MaintenanceApp.gs unchanged in Node.
+// Minimal Google Apps Script emulation to run SheetAccess.gs + MaintenanceApp.gs unchanged in Node.
 // Fake sign-in tokens are "x.<base64url JSON payload>.sig" (see makeToken).
 const fs = require('fs'), vm = require('vm'), crypto = require('crypto');
 
@@ -43,7 +43,7 @@ function makeSheet(name, grid) {
   };
 }
 
-function load(sheetJson, gsPath) {
+function load(sheetJson, gsPaths) {
   const tabs = JSON.parse(fs.readFileSync(sheetJson, 'utf8'));
   const sheets = {}; for (const k in tabs) sheets[k] = makeSheet(k, tabs[k]);
   const share = { owner: 'andrew@sailtomorrow.com', editors: ['dave@example.com'], viewers: ['hector.crew@gmail.com'] };
@@ -59,7 +59,7 @@ function load(sheetJson, gsPath) {
   };
   const user = e => ({ getEmail: () => e });
   const ctx = {
-    SpreadsheetApp: { getActiveSpreadsheet: () => ss, flush: () => {} },
+    SpreadsheetApp: { getActiveSpreadsheet: () => ss, openById: () => ss, flush: () => {} },
     DriveApp: { getFileById: () => ({
       getOwner: () => user(share.owner), getEditors: () => share.editors.map(user), getViewers: () => share.viewers.map(user) }) },
     CacheService: { getScriptCache: () => ({ get: k => cache.has(k) ? cache.get(k) : null, put: (k, v) => cache.set(k, v) }) },
@@ -92,8 +92,9 @@ function load(sheetJson, gsPath) {
     JSON, String, Number, Date: FDate, Math, Object, Error, Array
   };
   vm.createContext(ctx);
-  const src = fs.readFileSync(gsPath, 'utf8').replace(/var MA_CLIENT_ID = '[^']*';/, "var MA_CLIENT_ID = '" + CLIENT_ID + "';");
-  vm.runInContext(src, ctx);
+  // like Apps Script: every file of the project shares one global scope
+  [].concat(gsPaths).forEach(p => vm.runInContext(
+    fs.readFileSync(p, 'utf8').replace(/var SA_CLIENT_ID = '[^']*';/, "var SA_CLIENT_ID = '" + CLIENT_ID + "';"), ctx));
   return { ctx, sheets, share, cache, props, clock, moves };
 }
 
