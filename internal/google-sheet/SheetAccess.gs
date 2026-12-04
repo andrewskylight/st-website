@@ -84,6 +84,9 @@ function doPost(e) {
 /** Checks the configuration and asks for permissions. Returns the people who can use the app. */
 function saSetup_() {
   if (!SA_CLIENT_ID || SA_CLIENT_ID.indexOf('PASTE') === 0) throw new Error('Paste the client ID into SA_CLIENT_ID first (or deploy with deploy.js)');
+  // Google's permission screen lets each permission be left unticked. Ask again until all are granted
+  // (sign-in checks need "Connect to an external service", or every phone gets a UrlFetchApp permission error).
+  if (ScriptApp.requireAllScopes) ScriptApp.requireAllScopes(ScriptApp.AuthMode.FULL);
   var list = saShare_(true).all;
   saSessionKey_();
   return list;
