@@ -7,7 +7,7 @@
 //   the background.
 // - Other sites (Google sign-in, Sheets API, maps) are never cached here.
 
-const VERSION = 'c7b89ed1c0';
+const VERSION = '70ec006eb7';
 const CACHE = 'phoenix-internal-' + VERSION;
 const PRECACHE = [
   "/internal/",
@@ -103,8 +103,8 @@ const PRECACHE = [
   "/internal/operations/routes-spa.html"
 ];
 // Separate apps with their own service worker (e.g. /internal/maintenance/): left alone here.
-const SEPARATE_EXACT = ["/internal/maintenance/", "/internal/maintenance/app.js", "/internal/maintenance/config.js", "/internal/maintenance/index.html", "/internal/maintenance/manifest.webmanifest", "/internal/maintenance/styles.css", "/internal/maintenance/sw.js"];
-const SEPARATE_PREFIXES = ["/internal/maintenance/gas/", "/internal/maintenance/icons/", "/internal/maintenance/test/"];
+const SEPARATE_EXACT = ["/internal/maintenance/", "/internal/maintenance/app.js", "/internal/maintenance/config.js", "/internal/maintenance/index.html", "/internal/maintenance/manifest.webmanifest", "/internal/maintenance/styles.css", "/internal/maintenance/sw.js", "/internal/supervalue/", "/internal/supervalue/.gitignore", "/internal/supervalue/SETUP.md", "/internal/supervalue/app.js", "/internal/supervalue/apple-touch-icon.png", "/internal/supervalue/config.js", "/internal/supervalue/icon-192.png", "/internal/supervalue/icon-512.png", "/internal/supervalue/index.html", "/internal/supervalue/manifest.webmanifest", "/internal/supervalue/styles.css", "/internal/supervalue/sw.js"];
+const SEPARATE_PREFIXES = ["/internal/maintenance/gas/", "/internal/maintenance/icons/", "/internal/maintenance/test/", "/internal/supervalue/gas/", "/internal/supervalue/test/"];
 function isSeparate(path) {
   return SEPARATE_EXACT.includes(path) || SEPARATE_PREFIXES.some((p) => path.startsWith(p));
 }

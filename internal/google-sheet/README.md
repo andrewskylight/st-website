@@ -1,7 +1,7 @@
 # Shared Google Sheet access
 
 Everything a web app needs to sign people in with Google and read and write **its own** Google Sheet.
-Each app keeps its own sheet (Maintenance → Maintenance sheet, SuperValu → SuperValu sheet) and only says
+Each app keeps its own sheet (Maintenance → Maintenance sheet, SuperValue → Super Value sheet) and only says
 which sheet's script to talk to. The Maintenance app (`internal/maintenance/`) is the working example.
 
 | File | Runs in | Does |
@@ -24,7 +24,7 @@ Who can use an app is managed with the sheet's own **Share** button. Nothing els
 var sheet = GoogleSheet.connect({
   clientId: CFG.clientId,          // Google sign-in client ID (the same one can serve several apps)
   scriptUrl: CFG.scriptUrl,        // this app's sheet: its Apps Script web app URL, ends in /exec
-  storagePrefix: 'sv.',            // a short prefix of its own for each app (Maintenance uses 'ma.')
+  storagePrefix: 'sva.gs.',        // a short prefix of its own for each app (Maintenance uses 'ma.')
   onSignIn: function (email) { refresh(); },
   onReady: function () { if (!sheet.signedIn()) sheet.signIn(); }
 });
@@ -81,8 +81,11 @@ Give the app a `gas/deploy.js` like `internal/maintenance/gas/deploy.js` (it lis
 The one-time Google Cloud setup for deploying is in `internal/maintenance/SETUP.md`, "One-time setup for deploy.js";
 the same sign-in works for every app owned by the same account.
 
-## Another repository (SuperValu)
+## Apps that use it
 
-The files have no dependencies, so another repo can copy them, or load the browser part straight from
-`https://sailtomorrow.com/internal/google-sheet/google-sheet.js`. Either way, add the app's address
-(for example `https://andrewskylight.github.io`) to **Authorized JavaScript origins** of the sign-in client ID.
+- Maintenance: `internal/maintenance/` (storage prefix `ma.`)
+- SuperValue: `internal/supervalue/` (storage prefix `sva.gs.`)
+
+Both are on sailtomorrow.com, which is already an **Authorized JavaScript origin** of the sign-in client ID.
+An app on another site needs its address added there. The files have no dependencies, so an app elsewhere can
+also load the browser part straight from `https://sailtomorrow.com/internal/google-sheet/google-sheet.js`.

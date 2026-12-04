@@ -2,7 +2,7 @@
 (function () {
   'use strict';
 
-  var VERSION = '2.0.0';
+  var VERSION = '2.1.0';
 
   // ---------- text ----------
   var T = {
@@ -635,7 +635,9 @@
     var tried = false; try { tried = sessionStorage.getItem('sva.fix') === pageVer + '>' + VERSION; } catch (e) { }
     if (!tried && window.caches) {
       try { sessionStorage.setItem('sva.fix', pageVer + '>' + VERSION); } catch (e) { }
-      caches.keys().then(function (ks) { return Promise.all(ks.map(function (k) { return caches.delete(k); })); })
+      caches.keys().then(function (ks) {   // only SuperValue's caches: the Phoenix and Maintenance apps share this site
+        return Promise.all(ks.filter(function (k) { return k.indexOf('sva-') === 0; }).map(function (k) { return caches.delete(k); }));
+      })
         .then(function () { location.reload(); });
       return;
     }

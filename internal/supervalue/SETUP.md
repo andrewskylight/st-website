@@ -1,9 +1,11 @@
 # SuperValue app — setup
 
-The app is at https://andrewskylight.github.io/supervalue/ (GitHub Pages serves the `docs` folder).
+The app is at https://sailtomorrow.com/internal/supervalue/ (linked from the Phoenix Internal home page, under Operations).
 It reads and writes the **Entrada** tab of the Super Value sheet through the sheet's Apps Script.
+Until December 2026 it lived in its own repo (andrewskylight/supervalue, served at andrewskylight.github.io/supervalue);
+its history was merged into this folder.
 
-## Who can use it (2.0)
+## Who can use it
 
 People sign in with Google. Access is the Super Value sheet's own **Share** list:
 
@@ -15,37 +17,34 @@ People sign in with Google. Access is the Super Value sheet's own **Share** list
 A phone stays signed in for 30 days after it was last used. To sign out every phone at once, run
 `saSignOutEveryone` in the Apps Script editor.
 
-Sign-in and access come from the shared code in st-website `internal/google-sheet/`
-(copies in `shared/` and `docs/google-sheet.js`, see `shared/FROM.md`).
+Sign-in and access come from the shared code in `internal/google-sheet/` (see its README), the same code the
+Maintenance app uses.
 
-## Upgrading from 1.x (once, at home)
+## Updating the sheet's script
 
-Phones keep their list and unsynced changes, but stop syncing until they load 2.0. Do steps 2–4 together.
+From this folder, on the laptop (uses the same deploy sign-in as Maintenance):
+```
+cd internal/supervalue/gas
+node deploy.js
+```
+It pushes `SheetAccess` (from `internal/google-sheet/`) and `SuperValueApp`, and updates the web app, keeping its URL.
+`Code.gs` (the Update checkbox script) is not touched. The Script ID is saved in `gas/deploy.json`.
+If it says you're not signed in: `node deploy.js login` (one-time setup is in `internal/maintenance/SETUP.md`,
+"One-time setup for deploy.js"). If the script now needs new permissions, pick **svaSetup** → **Run** in Apps Script
+and approve.
 
-1. **Allow the app's address for Google sign-in.** Google Cloud console → APIs & Services → Credentials →
-   the OAuth client "557448753199-…" (the Maintenance app's web client) → **Authorized JavaScript origins** →
-   add `https://andrewskylight.github.io` → Save. (It can take a few minutes to apply.)
-2. **Update the sheet's script** (from this folder, on the laptop; uses the same deploy sign-in as Maintenance):
-   ```
-   cd gas
-   node deploy.js --script-id <Script ID>
-   ```
-   The Script ID is in the sheet: Extensions → Apps Script → Project Settings (gear) → "Script ID".
-   This saves it to `gas/deploy.json` (commit that file) and deploys. Later updates are just `node deploy.js`.
-   It replaces `SuperValueApp` and adds `SheetAccess`; `Code.gs` (the Update checkbox script) is not touched.
-   The web app URL stays the same.
-3. **Approve the new permissions.** In Apps Script pick **svaSetup** → **Run** → approve.
-   (The script now checks who the sheet is shared with and verifies Google sign-ins.)
-   This also deletes the old app key.
-4. **Push** this repo to GitHub. Each phone picks up 2.0 the next time it opens the app online,
-   then shows **Sign in with Google**.
+## Moving phones from the old address
 
-If `deploy.js` says you're not signed in: `node deploy.js login` (one-time setup is in st-website
-`internal/maintenance/SETUP.md`, "One-time setup for deploy.js").
+The old address (andrewskylight.github.io/supervalue) is a different site, so a phone's list, check-marks and
+sign-in don't carry over. On each phone, with internet:
+
+1. Open the old app once so any changes still waiting upload (the badge shows no "waiting").
+2. Delete the old home-screen icon.
+3. Install the app from the new address (below) and sign in with Google.
 
 ## Each phone
 
-1. Open the app address in **Safari** (iPhone) or **Chrome** (Android).
+1. Open https://sailtomorrow.com/internal/supervalue/ in **Safari** (iPhone) or **Chrome** (Android).
 2. Install it: iPhone **Share → Add to Home Screen**; Android **⋮ → Add to Home screen / Install app**.
 3. Open it **from the home-screen icon** and **Sign in with Google** with an account the sheet is shared with.
 
@@ -63,11 +62,11 @@ Before leaving for the store, open the app once so it has the latest list.
 
 ## Settings files
 
-- `docs/config.js`: the Google sign-in client ID and the sheet script's web app URL. Neither is a secret.
+- `config.js`: the Google sign-in client ID and the sheet script's web app URL. Neither is a secret.
 - `gas/deploy.json`: the Apps Script project's Script ID (made by `deploy.js --script-id`).
 
 ## Tests
 
 `node test/server.js` runs the app on :8080 and a fake Apps Script on :8090 (the real `SheetAccess.gs` and
-`SuperValueApp.gs` on `test/entrada.csv`). Then run any `test/e2e*.js` (Playwright; set `CHROME=<path>` to use
+`SuperValueApp.gs` on `test/entrada.csv`, an export of the Entrada tab that is kept out of git). Then run any `test/e2e*.js` (Playwright; set `CHROME=<path>` to use
 an installed Chrome). Google sign-in is faked by `test/phone.js`. Restart the server between test files.

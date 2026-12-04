@@ -1,7 +1,10 @@
-/* Offline cache for the app itself. Data lives in localStorage; the sheet API is never cached. */
-var CACHE = 'sva-v2.0.0';
-var FILES = ['./', 'index.html', 'config.js', 'google-sheet.js', 'app.js', 'styles.css', 'manifest.webmanifest',
-  'icon-192.png', 'icon-512.png', 'apple-touch-icon.png'];
+/* Offline cache for the app itself (scope: /internal/supervalue/). Data lives in localStorage; the sheet API is never cached.
+ * The shared sign-in module lives outside this folder (../google-sheet/) and is cached here too. */
+var CACHE = 'sva-v2.1.0';
+var SHARED = ['../google-sheet/google-sheet.js'];
+var FILES = ['./', 'index.html', 'config.js', 'app.js', 'styles.css', 'manifest.webmanifest',
+  'icon-192.png', 'icon-512.png', 'apple-touch-icon.png'].concat(SHARED);
+var SHARED_PATHS = SHARED.map(function (f) { return new URL(f, self.location).pathname; });
 
 self.addEventListener('install', function (e) {
   e.waitUntil(caches.open(CACHE).then(function (c) {
@@ -11,14 +14,18 @@ self.addEventListener('install', function (e) {
 });
 
 self.addEventListener('activate', function (e) {
+  // Only SuperValue's old caches: the Phoenix and Maintenance apps keep theirs on the same site.
   e.waitUntil(caches.keys().then(function (keys) {
-    return Promise.all(keys.filter(function (k) { return k !== CACHE; }).map(function (k) { return caches.delete(k); }));
+    return Promise.all(keys.filter(function (k) { return k.indexOf('sva-') === 0 && k !== CACHE; })
+      .map(function (k) { return caches.delete(k); }));
   }).then(function () { return self.clients.claim(); }));
 });
 
 self.addEventListener('fetch', function (e) {
   var req = e.request;
-  if (req.method !== 'GET' || new URL(req.url).origin !== self.location.origin) return;
+  var url = new URL(req.url);
+  if (req.method !== 'GET' || url.origin !== self.location.origin) return;
+  if (url.pathname.indexOf(new URL(self.registration.scope).pathname) !== 0 && SHARED_PATHS.indexOf(url.pathname) < 0) return;
   // Cached copy first (opens instantly even on weak store signal); refresh the cache in the background.
   e.respondWith(
     caches.match(req, { ignoreSearch: true }).then(function (hit) {

@@ -1,13 +1,14 @@
 // Serves the app (port 8080) and a fake Apps Script endpoint (port 8090, different origin like the real thing).
-// The endpoint runs the real shared/SheetAccess.gs + gas/SuperValueApp.gs. Google sign-in is faked (test/phone.js).
+// The endpoint runs the real ../google-sheet/SheetAccess.gs + gas/SuperValueApp.gs. Google sign-in is faked (test/phone.js).
 const http = require('http'), fs = require('fs'), path = require('path');
 const { load } = require('./fakegas');
 const root = path.join(__dirname, '..');
+const shared = path.join(root, '..', 'google-sheet');
 const CLIENT_ID = 'test-client.apps.googleusercontent.com';
 // The sheet's Share list. Phones sign in as the owner unless a test says otherwise.
 const share = { owner: 'andrew@sailtomorrow.com', editors: ['andrewtsurkan@gmail.com'], viewers: ['viewer@example.com'] };
 const gas = load(path.join(__dirname, 'entrada.csv'),
-  [path.join(root, 'shared', 'SheetAccess.gs'), path.join(root, 'gas', 'SuperValueApp.gs')], { clientId: CLIENT_ID, share });
+  [path.join(shared, 'SheetAccess.gs'), path.join(root, 'gas', 'SuperValueApp.gs')], { clientId: CLIENT_ID, share });
 gas.props.APP_KEY = 'old-1.x-key';
 gas.ctx.svaSetup();
 fs.writeFileSync(path.join(__dirname, '.key'), 'unused');   // 1.x tests read it; sign-in replaced the key
@@ -20,7 +21,10 @@ http.createServer((req, res) => {
     res.writeHead(200, { 'Content-Type': 'text/javascript', 'Cache-Control': 'no-cache' });
     return res.end('window.APP_CONFIG = ' + JSON.stringify({ clientId: CLIENT_ID, scriptUrl: 'http://localhost:8090/exec' }) + ';');
   }
-  const f = path.join(root, 'docs', p);
+  // the app is served at /, so ../google-sheet/ (the shared module) is /google-sheet/ here
+  const base = p.startsWith('/google-sheet/') ? path.join(root, '..') : root;
+  const f = path.join(base, p);
+  if (!f.startsWith(base)) { res.writeHead(403); return res.end(); }
   fs.readFile(f, (err, data) => {
     if (err) { res.writeHead(404); return res.end('nf'); }
     res.writeHead(200, { 'Content-Type': types[path.extname(f)] || 'application/octet-stream', 'Cache-Control': 'no-cache' });

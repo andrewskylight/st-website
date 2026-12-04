@@ -1,2 +1,0 @@
-# supervalue
-Super Value Automation

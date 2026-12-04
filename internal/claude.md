@@ -55,3 +55,9 @@
 - Change the list in the sheet or the app, not in HTML or Markdown
 - `maintenance/` still holds regular ENG/ESP reference pages (oil change, Raymarine ACU-400) built from `_md/maintenance/`; the rules above apply to them
 - The old master list (`maintenance-master.md`) and its ENG/ESP pages are archived in `_md/maintenance/archive/`: do not edit or rebuild them
+
+## supervalue
+
+- The SuperValue shopping list is a web app: `supervalue/index.html`, reading the Entrada tab of the Super Value sheet. Setup and deployment: `supervalue/SETUP.md`
+- It is a separate installable app like `maintenance/`: when adding files to it, list them under `SEPARATE_APPS` in `build-app.py` and rerun it
+- It uses the shared sign-in and sheet code in `google-sheet/`; do not copy those files into the app folder

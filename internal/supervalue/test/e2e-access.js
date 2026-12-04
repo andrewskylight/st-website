@@ -89,6 +89,7 @@ const synced = p => p.waitForFunction(() => /✓/.test(document.querySelector('#
   // ---- not shared ----
   const stranger = await open('stranger@example.com');
   await stranger.waitForSelector('.welcome .test-gsi');
+  await stranger.waitForFunction(() => /not shared/.test(document.querySelector('.welcome').textContent), null, { timeout: 8000 }).catch(() => {});
   ok((await stranger.textContent('.welcome')).includes('not shared with stranger@example.com'), 'stranger: told the sheet is not shared with them');
   ok((await ls(stranger, 'sva.items') || []).length === 0, 'stranger: no data on the phone');
   ok(await ls(stranger, 'sva.gs.session') === null, 'stranger: no session kept');
