@@ -121,14 +121,16 @@ section[id] {
 
 @media screen and (max-width: 576px){
   #hero-content h1 {
-    font-size: 4em;
+    font-size: clamp(1.75rem, 8vw, 2.5rem);
+    line-height: 1.15;
     font-family: 'Franklin Gothic Medium', 'Arial Narrow', Arial, sans-serif;
     color: white;
     text-shadow: 1px 1px 3px rgba(0,0,0,0.9), 0 0 8px rgba(0,0,0,0.7);
   }
 
   #hero-content h2 {
-    font-size: 2.5em;
+    font-size: clamp(1.1rem, 5vw, 1.5rem);
+    line-height: 1.25;
     font-family: 'Franklin Gothic Medium', 'Arial Narrow', Arial, sans-serif;
     text-shadow: 1px 1px 3px rgba(0,0,0,0.9), 0 0 8px rgba(0,0,0,0.7);
   }
