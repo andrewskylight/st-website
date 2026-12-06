@@ -86,6 +86,17 @@ section[id] {
   background-position: center;
 }
 
+/* Desktop: the hero photo is a wide 1920x560 banner. With a 70%-of-screen
+   height, "cover" cut a quarter of it off the left and right edges. Size the
+   banner to the photo's own proportions instead so the whole photo shows. */
+@media (min-width: 768px) {
+  #hero {
+    min-height: 0;
+    aspect-ratio: 1920 / 560;
+    max-height: calc(100vh - 80px);
+  }
+}
+
 #hero-content {
   text-align: left;
   background: rgba(0, 0, 0, 0.1);
@@ -144,8 +155,23 @@ section[id] {
   display: block;
 }
 
-#highlights .highlights-photos-row-1 .img-responsive {
-  margin-bottom: 10px;
+/* Photo rows: portrait, landscape, portrait side by side at equal height.
+   Each photo's flex-grow equals its aspect ratio (width / height), so all
+   three end up exactly the same height with no cropping. Phones stack them. */
+@media (min-width: 768px) {
+  .photo-row {
+    display: flex;
+    gap: 16px;
+    align-items: flex-start;
+  }
+  .photo-row > .img-responsive {
+    min-width: 0;
+    width: 100%;
+    margin: 0;
+  }
+  .photo-row > img[width="1125"],
+  .photo-row > img[width="1124"] { flex: 0.75 1 0; }    /* 3:4 portrait */
+  .photo-row > img[width="1500"] { flex: 1.3333 1 0; }  /* 4:3 landscape */
 }
 
 /* Carousel tweaks */
