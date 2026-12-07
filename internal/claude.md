@@ -61,3 +61,9 @@
 - The SuperValue shopping list is a web app: `supervalue/index.html`, reading the Entrada tab of the Super Value sheet. Setup and deployment: `supervalue/SETUP.md`
 - It is a separate installable app like `maintenance/`: when adding files to it, list them under `SEPARATE_APPS` in `build-app.py` and rerun it
 - It uses the shared sign-in and sheet code in `google-sheet/`; do not copy those files into the app folder
+
+## ledger
+
+- The Ledger is a web app: `ledger/index.html`, reading and writing the Andrew-Cash tab of the Andrew-Cash sheet. Setup and deployment: `ledger/SETUP.md`
+- The sheet has its own Apps Script (Pig_Calcs project: handleEdit, journalSheet_AddRowTop, Stripe). Keep the tab's layout (row 2 blank entry row, newest on top, Balance formula) and do not change those files; `gas/deploy.js` only replaces SheetAccess and LedgerApp
+- Like `supervalue/`, it is a separate installable app listed under `SEPARATE_APPS` in `build-app.py`, and uses the shared code in `google-sheet/`

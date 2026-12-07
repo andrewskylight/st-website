@@ -34,6 +34,8 @@ SEPARATE_APPS = {
     "supervalue": {"index.html", "app.js", "config.js", "styles.css", "sw.js",
                    "manifest.webmanifest", "icon-192.png", "icon-512.png",
                    "apple-touch-icon.png", "SETUP.md", ".gitignore", "gas", "test"},
+    "ledger": {"index.html", "app.js", "config.js", "styles.css", "sw.js",
+               "manifest.webmanifest", "icons", "SETUP.md", ".gitignore", "gas", "test"},
 }
 CACHE_EXT = {".html", ".css", ".js", ".png", ".jpg", ".jpeg", ".gif", ".svg",
              ".webp", ".webmanifest", ".json", ".ico"}

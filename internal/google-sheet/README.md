@@ -85,6 +85,7 @@ the same sign-in works for every app owned by the same account.
 
 - Maintenance: `internal/maintenance/` (storage prefix `ma.`)
 - SuperValue: `internal/supervalue/` (storage prefix `sva.gs.`)
+- Ledger: `internal/ledger/` (storage prefix `lg.gs.`), on the Andrew-Cash sheet
 
 Both are on sailtomorrow.com, which is already an **Authorized JavaScript origin** of the sign-in client ID.
 An app on another site needs its address added there. The files have no dependencies, so an app elsewhere can

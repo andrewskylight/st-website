@@ -1,0 +1,117 @@
+// Browser test of the Ledger app against the fake sheet. Start `node test/server.js` first (fresh for each run),
+// then `node test/e2e.js`. Set CHROME=<path> to use an installed Chrome. Screenshots go to test/shots/.
+require('./phone');
+const { chromium } = require('playwright');
+const assert = require('assert'), fs = require('fs'), path = require('path');
+const APP = 'http://localhost:' + (process.env.PORT || 8080) + '/';
+const CTL = 'http://localhost:' + (Number(process.env.PORT || 8080) + 10) + '/__ctl';
+const shots = path.join(__dirname, 'shots'); fs.mkdirSync(shots, { recursive: true });
+const ctl = q => fetch(CTL + (q ? '?' + q : '')).then(r => r.json());
+let pass = 0; const ok = n => { pass++; console.log('ok  ' + n); };
+
+(async () => {
+  const browser = await chromium.launch();
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 });
+  const page = await ctx.newPage();
+  page.on('pageerror', e => { console.error('PAGE ERROR', e); process.exitCode = 1; });
+  page.on('dialog', d => d.accept());
+  await page.goto(APP);
+
+  // signs in by itself (one tap) and shows the balance
+  await page.waitForSelector('.entry');
+  assert.strictEqual(await page.textContent('.bal .big'), '$3,569');
+  assert.match(await page.textContent('.pend'), /1 pending/);
+  assert.strictEqual(await page.locator('.entry').count(), 10);
+  await page.screenshot({ path: path.join(shots, '1-list.png') });
+  ok('signs in and shows the list and balance');
+
+  // add an Out entry
+  await page.click('#addFab');
+  await page.fill('[name=amount]', '75.50');
+  await page.click('.chip[data-acc="PHX-Cash"]');
+  await page.fill('[name=notes]', 'Diesel');
+  await page.screenshot({ path: path.join(shots, '2-add.png') });
+  await page.click('#edit [type=submit]');
+  await page.waitForFunction(() => document.querySelector('.bal .big').textContent === '$3,493.50');
+  let s = await ctl();
+  assert.deepStrictEqual(s.view[2].slice(1, 7), ['PHX-Cash', 'Diesel', 75.5, '', 3493.5, true]);
+  assert.strictEqual(s.view[1].slice(0, 5).join(''), '');
+  assert.strictEqual(s.formulas[2], '=if(G3=TRUE,F4+E3-D3,F4)');
+  ok('adds an entry at the top of the sheet, balance follows');
+
+  // tick Done on the pending one
+  await page.click('.entry.pending .done');
+  await page.waitForFunction(() => document.querySelector('.bal .big').textContent === '$3,443.50');
+  assert.strictEqual(await page.locator('.pend').count(), 0);
+  ok('ticks Done');
+
+  // edit: change the amount of the Cash/Canada entry
+  await page.click('.entry:has-text("Canada") .body');
+  await page.fill('[name=amount]', '150');
+  await page.click('#edit [type=submit]');
+  await page.waitForFunction(() => document.querySelector('.bal .big').textContent === '$3,448.50');
+  ok('edits an entry');
+
+  // conflict: someone edits the same row in the sheet while the form is open
+  await page.click('.entry:has-text("Canada") .body');
+  s = await ctl();
+  const r = s.view.findIndex(row => row[2] === 'Canada') + 1;
+  await ctl('handEdit=' + encodeURIComponent(JSON.stringify([r, 3, 'Canada trip'])));
+  await page.fill('[name=amount]', '160');
+  await page.click('#edit [type=submit]');
+  await page.waitForSelector('#edit .err:not([hidden])');
+  assert.match(await page.textContent('#edit .err'), /changed in the sheet/);
+  await page.click('[data-act=edit-cancel]');
+  await page.waitForSelector('.entry:has-text("Canada trip")');
+  ok('refuses an edit when the sheet changed meanwhile');
+
+  // account filter + totals
+  await page.selectOption('#accountSel', 'Crew A');
+  assert.strictEqual(await page.locator('.entry').count(), 2);
+  assert.match(await page.textContent('.totals'), /Out \$400/);
+  await page.selectOption('#accountSel', '');
+  await page.click('[data-tab=accounts]');
+  await page.screenshot({ path: path.join(shots, '3-accounts.png') });
+  await page.click('[data-act=pick][data-acc="PHX-Cash"]');
+  assert.strictEqual(await page.locator('.entry').count(), 4);
+  await page.selectOption('#accountSel', '');
+  ok('filters by account and shows account totals');
+
+  // delete
+  const before = await page.locator('.entry').count();
+  await page.click('.entry:has-text("Diesel") .body');
+  await page.click('[data-act=delete]');
+  await page.waitForFunction(n => document.querySelectorAll('.entry').length === n - 1, before);
+  s = await ctl();
+  s.view.slice(2).forEach(row => { if (row[1]) assert.strictEqual(typeof row[5], 'number'); });
+  assert.strictEqual(await page.textContent('.bal .big'), '$3,524');
+  ok('deletes an entry and the balance formulas stay whole');
+
+  // offline: shows the saved copy, no edits
+  await ctl('down=1');
+  await page.reload();
+  await page.waitForSelector('.entry');
+  await page.click('#syncBtn');
+  await page.waitForSelector('.pill.warn');
+  await ctl('down=0');
+  ok('shows the saved copy when the sheet cannot be reached');
+
+  // a viewer sees it read-only
+  const v = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  v.googleAccount = 'viewer@example.com';
+  const vp = await v.newPage();
+  await vp.goto(APP); await vp.waitForSelector('.entry');
+  assert.strictEqual(await vp.isVisible('#addFab'), false);
+  assert.strictEqual(await vp.locator('button.done').count(), 0);
+  assert.match(await vp.textContent('#syncBtn'), /view only/);
+  ok('viewer: read only');
+
+  // someone the sheet isn't shared with
+  const x = await browser.newContext(); x.googleAccount = 'stranger@example.com';
+  const xp = await x.newPage(); await xp.goto(APP);
+  await xp.waitForSelector('text=not shared with stranger@example.com');
+  ok('not shared: refused');
+
+  await browser.close();
+  console.log(pass + ' passed');
+})().catch(e => { console.error(e); process.exit(1); });

@@ -1,0 +1,67 @@
+# Ledger app — setup
+
+The app is at https://sailtomorrow.com/internal/ledger/ (linked from the Phoenix Internal home page, under Office).
+It reads and writes the **Andrew-Cash** tab of the Andrew-Cash sheet through the sheet's own Apps Script project
+(called "Pig_Calcs"; Script ID in `gas/deploy.json`).
+
+## What it does
+
+- Shows the balance (the Balance column of the top entry) and the pending entries (Done not ticked) with what
+  the balance will be once they are done.
+- Lists the entries newest first, grouped by day, with the running balance. Search, filter by account, a
+  **Pending** tab and an **Accounts** tab (net of Done entries per account, tap one to see its entries).
+- Owner and editors: **+** adds an entry, the box on the left ticks Done, tapping an entry edits or deletes it.
+- Offline it shows the last copy. Changes need internet. Signing out removes the copy from the phone.
+
+## How it stays compatible with the sheet's own script
+
+The tab keeps its layout: row 1 headers, **row 2 the blank entry row**, entries from row 3, newest on top,
+Balance = `=if(G3=TRUE,F4+E3-D3,F4)`.
+
+- **Add**: the app writes the entry into row 2 and then calls the sheet's own `journalSheet_AddRowTop('Andrew-Cash')`
+  (Shared.gs), exactly what `handleEdit` does when you type a date into row 2. (Script edits do not fire `handleEdit`,
+  so the app calls it itself.) If row 2 already has something typed in it, the app refuses to add and says so.
+- **Edit / Done**: only the changed cells are written. If the row was changed in the sheet since the app loaded it,
+  the change is refused and the app reloads.
+- **Delete**: deletes the row and rewrites the Balance formula of the row above so it points at the row below.
+- Columns are found by header name (Date, Account, Notes, Dr-OUT↑, Cr-IN↓, Balance, Done).
+- `deploy.js` replaces only `SheetAccess` and `LedgerApp` in the script project. Everything else there
+  (Cash, PigLovers, CrewTips, OnEdit, Globals, Stripe, Shared, Test, the Stripe key, the handleEdit trigger) is untouched.
+  `test/sheet-script/` has copies of the sheet's Globals/Shared/OnEdit so the tests run against the real code.
+
+## Who can use it
+
+People sign in with Google. Access is the Andrew-Cash sheet's own **Share** list: owner and editors can change
+entries, viewers can only look, anyone else is refused. A phone stays signed in for 30 days after it was last used.
+To sign out every phone, run `lgSignOutEveryone` in the Apps Script editor.
+
+## First-time setup (Andrew, signed in as andrew@sailtomorrow.com)
+
+1. **Add the two files by hand** (`deploy.js` can only update an existing web app). In the sheet: **Extensions →
+   Apps Script** (the "Pig_Calcs" project). Add a script file `SheetAccess` with the contents of
+   `internal/google-sheet/SheetAccess.gs`, and set its `SA_CLIENT_ID` line to the `clientId` in `config.js`.
+   Add a script file `LedgerApp` with the contents of `gas/LedgerApp.gs`. Save. Leave the other files alone.
+2. **Approve.** In Apps Script pick **lgSetup** → **Run** → approve every permission (especially "Connect to an
+   external service"). The log lists who can use the app.
+3. **Deploy.** **Deploy → New deployment → Web app**, Execute as **Me**, Who has access **Anyone** → copy the URL
+   ending in `/exec` into `scriptUrl` in `config.js`. "Anyone" is right: the Share list is the access control.
+4. Upload `internal/ledger/` and `internal/google-sheet/google-sheet.js` to the site.
+5. From `internal/ledger/gas/`: `node deploy.js --dry-run` should list both files as up to date.
+
+Later script changes: `node deploy.js` (keeps the same URL). `node deploy.js status` / `rollback <n>` as for Maintenance.
+
+## Each phone
+
+Open https://sailtomorrow.com/internal/ledger/ in Safari (iPhone) or Chrome (Android), install it (Share → Add to
+Home Screen / ⋮ → Install app), open it from the icon and **Sign in with Google**.
+
+## Settings files
+
+- `config.js`: the Google sign-in client ID and the sheet script's web app URL. Neither is a secret.
+- `gas/deploy.json`: the Apps Script project's Script ID.
+
+## Tests
+
+- `node test/unit.js`: the sheet script (add, Done, edit, conflicts, delete, formulas, access) on a fake sheet.
+- `node test/server.js` (app on :8080, fake Apps Script on :8090, made-up entries from `test/sheet.json`), then in
+  another window `node test/e2e.js` (Playwright; `CHROME=<path>` to use an installed Chrome). Restart the server between runs.

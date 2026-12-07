@@ -1,0 +1,17 @@
+{
+  "note": "Made-up entries in the Andrew-Cash tab's layout. Dates are yyyy-mm-dd (stored as dates); '=' cells are formulas.",
+  "rows": [
+    ["Date", "Account", "Notes", "Dr-OUT↑", "Cr-IN↓", "Balance", "Done"],
+    ["", "", "", "", "", "", false],
+    ["2026-12-06", "Cash", "Canada", "", 145, "=if(G3=TRUE,F4+E3-D3,F4)", true],
+    ["2026-12-06", "PHX-Cash", "", 50, "", "=if(G4=TRUE,F5+E4-D4,F5)", false],
+    ["2026-12-05", "BSD", 300, "", "", "=if(G5=TRUE,F6+E5-D5,F6)", true],
+    ["2026-12-04", "PHX-Cash", "", "", 1200, "=if(G6=TRUE,F7+E6-D6,F7)", true],
+    ["2026-12-03", "Crew A", "Payroll", 20, "", "=if(G7=TRUE,F8+E7-D7,F8)", true],
+    ["2026-11-30", "Crew B", "Payroll", 621, "", "=if(G8=TRUE,F9+E8-D8,F9)", true],
+    ["2026-11-30", "Crew A", "Payroll", 380, "", "=if(G9=TRUE,F10+E9-D9,F10)", true],
+    ["2026-11-21", "PHX-Cash", "", "", 1855, "=if(G10=TRUE,F11+E10-D10,F11)", true],
+    ["2026-11-16", "Crew B", "Flight ticket", "", 500, "=if(G11=TRUE,F12+E11-D11,F12)", true],
+    ["2026-11-08", "Andrew-Cash", "USD", "", 890, "=if(G12=TRUE,F13+E12-D12,F13)", true]
+  ]
+}
