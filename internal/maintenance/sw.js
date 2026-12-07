@@ -1,7 +1,7 @@
 /* Offline cache for the app itself (scope: /internal/maintenance/).
  * Sheet data lives in localStorage; Google sign-in and the Apps Script endpoint are other origins and are never cached.
  * The shared sign-in module lives outside this folder (../google-sheet/) and is cached here too. */
-var CACHE = 'ma-v1.6.0';
+var CACHE = 'ma-v1.7.0';
 var SHARED = ['../google-sheet/google-sheet.js'];
 var FILES = ['./', 'index.html', 'app.js', 'config.js', 'styles.css', 'manifest.webmanifest',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png'].concat(SHARED);

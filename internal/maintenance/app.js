@@ -6,7 +6,7 @@
 (function () {
   'use strict';
 
-  var VERSION = '1.6.0';
+  var VERSION = '1.7.0';
   var CFG = window.MA_CONFIG || {};
 
   // ---------- text ----------
@@ -36,10 +36,13 @@
       itemChanged: 'Someone else changed this item in the sheet meanwhile. Their changes are now in the form too. Check it and save again.',
       itemGone: 'This item was changed or removed in the sheet. Close this and open the item again.', secChanged: 'The sheet was changed by someone else. Check the section and save again.',
       notEditorEdit: 'Only people who can edit the sheet can add or edit items.', editFailed: 'Could not save. Try again.',
-      complete: 'Mark completed', doneBtn: 'Completed', doneTitle: 'Mark as completed', doneOn: 'Completed on',
+      complete: 'Completed or progress', doneBtn: 'Completed', doneTitle: 'Mark as completed', doneOn: 'Completed on',
       doneHint: 'Today, unless you pick another day.', doneBad: 'Pick today or an earlier day.', itemDone: 'Completed · moved to the Log',
       doneChanged: 'Someone else changed this item in the sheet meanwhile. The list is updated: check it and tap Completed again.',
-      notEditorDone: 'Only people who can edit the sheet can mark items completed.', doneOnline: 'Marking items completed needs internet.'
+      notEditorDone: 'Only people who can edit the sheet can mark items completed.', doneOnline: 'Marking items completed needs internet.',
+      optDone: 'Completed', optProgress: 'Progress made', progressTitle: 'Log progress', progressOn: 'Worked on',
+      progressNote: 'What was done (optional)', progressBtn: 'Log progress', progressHint: 'The item stays in its list. An entry goes into the Log.',
+      itemProgress: 'Progress added to the Log'
     },
     es: {
       title: 'Mantenimiento', search: 'Buscar…', signIn: 'Inicie sesión para ver la lista de mantenimiento',
@@ -66,10 +69,13 @@
       itemChanged: 'Otra persona cambió este artículo en la hoja. Sus cambios ya están en el formulario. Revíselo y guarde de nuevo.',
       itemGone: 'Este artículo se cambió o se quitó en la hoja. Cierre esto y abra el artículo de nuevo.', secChanged: 'Otra persona cambió la hoja. Revise la sección y guarde de nuevo.',
       notEditorEdit: 'Solo quienes pueden editar la hoja pueden agregar o editar artículos.', editFailed: 'No se pudo guardar. Intente de nuevo.',
-      complete: 'Marcar completado', doneBtn: 'Completado', doneTitle: 'Marcar como completado', doneOn: 'Completado el',
+      complete: 'Completado o avance', doneBtn: 'Completado', doneTitle: 'Marcar como completado', doneOn: 'Completado el',
       doneHint: 'Hoy, salvo que elija otro día.', doneBad: 'Elija hoy o un día anterior.', itemDone: 'Completado · pasado al registro',
       doneChanged: 'Otra persona cambió este artículo en la hoja. La lista está actualizada: revísela y toque Completado otra vez.',
-      notEditorDone: 'Solo quienes pueden editar la hoja pueden marcar artículos como completados.', doneOnline: 'Para marcar como completado se necesita internet.'
+      notEditorDone: 'Solo quienes pueden editar la hoja pueden marcar artículos como completados.', doneOnline: 'Para marcar como completado se necesita internet.',
+      optDone: 'Completado', optProgress: 'Hubo avance', progressTitle: 'Registrar avance', progressOn: 'Trabajado el',
+      progressNote: 'Qué se hizo (opcional)', progressBtn: 'Registrar avance', progressHint: 'El artículo sigue en su lista. Se agrega una entrada al registro.',
+      itemProgress: 'Avance agregado al registro'
     }
   };
   // Spanish names for the sheet's section titles. The Translations tab overrides these.
@@ -512,7 +518,8 @@
     dlg.showModal();
     if (!row) dlg.querySelector('[name=eng]').focus();
   }
-  /** The "Mark as completed" form: the day is today unless another one is picked. */
+  /** The ✓ form: Completed (the item moves to the Log) or Progress made (it stays, an entry goes to the Log).
+   *  The day is today unless another one is picked. */
   function openDone(si, row) {
     if (!online()) { toast(t('doneOnline')); return; }
     var sec = (S.data.current || [])[si], it = sec && sec.items.filter(function (x) { return x.row === row; })[0];
@@ -520,15 +527,30 @@
     var today = isoDay(new Date()), desc = trDesc(it) || it.eng;
     E = { mode: 'done', si: si, row: row, was: JSON.parse(JSON.stringify(it)) };
     dlg.innerHTML = '<form class="sheet editf donef" novalidate>' +
-      '<h2>' + esc(t('doneTitle')) + '</h2>' +
+      '<h2></h2>' +
       '<p class="what">' + esc(desc) + '</p>' +
-      '<label>' + esc(t('doneOn')) + '<input type="date" name="date" value="' + today + '" max="' + today + '" required></label>' +
+      '<div class="seg" role="radiogroup">' +
+      '<label><input type="radio" name="kind" value="done" checked> ' + esc(t('optDone')) + '</label>' +
+      '<label><input type="radio" name="kind" value="progress"> ' + esc(t('optProgress')) + '</label></div>' +
+      '<label><span class="dayl"></span><input type="date" name="date" value="' + today + '" max="' + today + '" required></label>' +
       '<p class="hint">' + esc(t('doneHint')) + '</p>' +
+      '<label class="pnote" hidden>' + esc(t('progressNote')) + '<textarea name="note" rows="2" maxlength="500"></textarea></label>' +
+      '<p class="hint phint" hidden>' + esc(t('progressHint')) + '</p>' +
       '<p class="err" hidden></p>' +
       '<div class="two"><button type="button" class="btn" data-act="edit-cancel">' + esc(t('cancel')) + '</button>' +
-      '<button type="submit" class="btn primary">✓ ' + esc(t('doneBtn')) + '</button></div></form>';
+      '<button type="submit" class="btn primary"></button></div></form>';
+    doneKind();
     dlg.showModal();
     dlg.querySelector('[type=submit]').focus();   // one tap for today; the date box is there to pick another day
+  }
+  /** Shows the form for the chosen kind: Completed or Progress made. */
+  function doneKind() {
+    var f = dlg.querySelector('.donef'); if (!f) return;
+    var p = f.kind.value === 'progress';
+    f.querySelector('h2').textContent = t(p ? 'progressTitle' : 'doneTitle');
+    f.querySelector('.dayl').textContent = t(p ? 'progressOn' : 'doneOn');
+    f.querySelector('.pnote').hidden = !p; f.querySelector('.phint').hidden = !p;
+    f.querySelector('[type=submit]').textContent = p ? '↻ ' + t('progressBtn') : '✓ ' + t('doneBtn');
   }
   function formError(msg) { var p = dlg.querySelector('.err'); if (p) { p.textContent = msg || ''; p.hidden = !msg; } }
   function closeEditor() { E = null; if (dlg.open) dlg.close(); }
@@ -538,6 +560,7 @@
     if (e.target.name === 'eng' && e.target.value.trim()) formError('');
     if (e.target.name === 'date') formError(okDay(e.target.value) ? '' : t('doneBad'));
   });
+  dlg.addEventListener('change', function (e) { if (e.target.name === 'kind') { doneKind(); formError(''); } });
   function okDay(v) { return /^\d{4}-\d{2}-\d{2}$/.test(v) && v <= isoDay(new Date()); }
 
   function submitDone(f) {
@@ -546,7 +569,9 @@
     if (!online()) { formError(t('doneOnline')); return; }
     if (!signedIn()) { formError(t('editFailed')); refresh(); return; }
     if (S.saving || dirty.length) { setTimeout(function () { f.requestSubmit(); }, 300); return; }   // a new order is still being saved
-    var body = { action: 'complete', row: E.row, was: E.was, date: date };
+    var prog = f.kind.value === 'progress';
+    var body = prog ? { action: 'progress', row: E.row, was: E.was, date: date, note: f.note.value.trim() }
+      : { action: 'complete', row: E.row, was: E.was, date: date };
     var btn = f.querySelector('[type=submit]'), label = btn.textContent; btn.disabled = true; btn.textContent = t('saving');
     formError('');
     S.saving = true; renderSync();
@@ -559,7 +584,7 @@
         if (res && res.ok) {
           S.data.current = res.current || S.data.current; S.data.log = res.log || S.data.log; S.lastSync = Date.now();
           store('data', S.data); store('lastSync', S.lastSync);
-          closeEditor(); toast(t('itemDone'));
+          closeEditor(); toast(t(prog ? 'itemProgress' : 'itemDone'));
           render(); saveNext();
           return;
         }

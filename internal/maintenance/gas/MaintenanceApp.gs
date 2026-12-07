@@ -1,8 +1,9 @@
 /**
  * Maintenance app — data endpoint for the "Maintenance" sheet.
  * Reads everything (doGet). People who can edit the sheet can also, from the app (doPost):
- * reorder the items of a Current section, add a new item to a section, edit an item, and mark an
- * item completed (its row moves from Current to the top of Log, with the day it was done).
+ * reorder the items of a Current section, add a new item to a section, edit an item, mark an
+ * item completed (its row moves from Current to the top of Log, with the day it was done), and log
+ * progress on an item (an entry at the top of Log, the item stays in Current).
  *
  * Signing in, sessions, "only people the sheet is shared with" and the web endpoint itself come from
  * the shared SheetAccess.gs (internal/google-sheet/). This file only has what is special to Maintenance:
@@ -11,7 +12,7 @@
  *
  * Who can read: exactly the people the sheet is shared with (owner, editors,
  * commenters, viewers). Manage that with the sheet's Share button.
- * Who can reorder, add, edit and complete: the owner and editors only (people who could change the
+ * Who can reorder, add, edit, complete and log progress: the owner and editors only (people who could change the
  * sheet themselves). Every change is made to the actual rows of the Current tab.
  * To sign out every phone at once, run `maSignOutEveryone` from the editor.
  *
@@ -53,6 +54,9 @@ var MA_COLUMNS = {
  *   { action: 'complete', row, was: { ...the item as the app last saw it }, date: 'yyyy-mm-dd' }
  *       moves the item to the top of Log with that Date-Comp (the app sends today unless another day
  *       was picked). Refused with code 'changed' like an edit. Answers with the new `log` too.
+ *   { action: 'progress', row, was, date: 'yyyy-mm-dd', note }
+ *       progress without finishing: like 'complete', but the item stays in Current and the Log entry's
+ *       descriptions end in "(progress: note)" / "(avance: note)".
  * Each write answers with the new `current` too.
  */
 var SHEET_APP = {
@@ -64,7 +68,8 @@ var SHEET_APP = {
     reorder: function (body) { return { rows: maReorder_(body), current: maReadCurrent_() }; },
     add: function (body) { return { row: maAdd_(body), current: maReadCurrent_() }; },
     edit: function (body) { return { row: maEdit_(body), current: maReadCurrent_() }; },
-    complete: function (body) { maComplete_(body); return { current: maReadCurrent_(), log: maReadLog_() }; }
+    complete: function (body) { maComplete_(body); return { current: maReadCurrent_(), log: maReadLog_() }; },
+    progress: function (body) { maProgress_(body); return { current: maReadCurrent_(), log: maReadLog_() }; }
   }
 };
 
@@ -288,8 +293,19 @@ function maDoneDate_(s) {
  * Marks a Current item completed: a new row at the top of Log gets every column the two tabs share
  * (by header name, e.g. Ppl -> People) plus Date-Comp, then the item's row is deleted from Current.
  */
-function maComplete_(req) {
+function maComplete_(req) { maToLog_(req, false); }
+
+/** Progress on a Current item: like completing, but the item stays in Current. */
+function maProgress_(req) { maToLog_(req, true); }
+
+/**
+ * Writes a Current item to the top of Log: every column the two tabs share (by header name, e.g. Ppl -> People)
+ * plus Date-Comp. Completed (keep = false): the item's row is then deleted from Current.
+ * Progress (keep = true): the row stays, and the Log descriptions say "progress" plus the note, if any.
+ */
+function maToLog_(req, keep) {
   var was = maCleanItem_(req.was), done = maDoneDate_(req.date);
+  var note = saClean_(req.note).replace(/\s+/g, ' ').slice(0, 500);
   var lock = LockService.getScriptLock();
   lock.waitLock(20000);
   try {
@@ -305,12 +321,17 @@ function maComplete_(req) {
     Object.keys(MA_COLUMNS).forEach(function (f) {
       if (logCols[f] === undefined) return;
       var v = f === 'done' ? done : cols[f] === undefined ? '' : saClean_(src[cols[f]]);
+      if (keep && f === 'eng') v = maProgressText_(v, 'progress', note);
+      if (keep && f === 'spa' && v) v = maProgressText_(v, 'avance', note);
       if (v !== '') logSh.getRange(2, logCols[f] + 1).setValue(v);
     });
-    sh.deleteRow(cur.row);
+    if (!keep) sh.deleteRow(cur.row);
     SpreadsheetApp.flush();
   } finally { lock.releaseLock(); }
 }
+
+/** "Fix the pump" -> "Fix the pump (progress: new seal fitted)", or "(progress)" with no note. */
+function maProgressText_(desc, word, note) { return desc + ' (' + word + (note ? ': ' + note : '') + ')'; }
 
 function maReadLog_() {
   var g = saGrid_(MA_TABS.log);

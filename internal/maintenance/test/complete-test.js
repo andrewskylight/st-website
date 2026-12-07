@@ -47,4 +47,28 @@ const t = new Date(); const iso = t.getFullYear() + '-' + String(t.getMonth() + 
 const it2 = res.current[0].items[0];
 let r2 = post({ idToken: dave, action: 'complete', row: it2.row, was: it2, date: iso });
 ok(r2.ok && gas.sheets.Log.grid[1][H.indexOf('Date-Comp')] === iso.slice(5, 7) + '/' + iso.slice(8) + '/' + iso.slice(2, 4), 'today works: ' + gas.sheets.Log.grid[1][H.indexOf('Date-Comp')]);
+// progress: the item stays in Current, an entry goes to the top of Log
+const before = get(dave), allIt = before.current.flatMap(s => s.items), pIt = allIt.find(x => x.spa) || allIt[0], nCur2 = before.current.reduce((a, s) => a + s.items.length, 0);
+let pv = post({ idToken: hector, action: 'progress', row: pIt.row, was: pIt, date: '2026-12-06', note: 'x' });
+ok(!pv.ok && pv.code === 'not_editor', 'viewer refused progress: ' + pv.code);
+let pb = post({ idToken: dave, action: 'progress', row: pIt.row, was: pIt, date: '2099-01-01' });
+ok(!pb.ok && pb.code === 'bad_request', 'progress future date refused');
+let ps = post({ idToken: dave, action: 'progress', row: pIt.row, was: { ...pIt, loc: 'elsewhere' }, date: '2026-12-06' });
+ok(!ps.ok && ps.code === 'changed', 'progress on stale item refused');
+const nLog2 = before.log.length;
+let p1 = post({ idToken: dave, action: 'progress', row: pIt.row, was: pIt, date: '2026-12-06', note: '  new seal\n fitted ' });
+ok(p1.ok, 'progress ok ' + (p1.error || ''));
+ok(p1.current.reduce((a, s) => a + s.items.length, 0) === nCur2, 'Current count unchanged');
+ok(p1.current.some(s => s.items.some(x => x.eng === pIt.eng && x.row === pIt.row)), 'item still in Current, same row');
+ok(p1.log.length === nLog2 + 1, 'one more Log item');
+const L2 = gas.sheets.Log.grid;
+console.log('progress row', L2[1].join('|'));
+ok(L2[1][H.indexOf('Desc-ENG')] === pIt.eng + ' (progress: new seal fitted)', 'Log Desc-ENG says progress + note');
+ok(L2[1][H.indexOf('Date-Comp')] === '12/06/26', 'progress Date-Comp is the chosen day');
+ok(!pIt.spa || L2[1][H.indexOf('Desc-SPA')] === pIt.spa + ' (avance: new seal fitted)', 'Log Desc-SPA says avance');
+let p2 = post({ idToken: dave, action: 'progress', row: pIt.row, was: pIt, date: '2026-12-07' });
+ok(p2.ok && gas.sheets.Log.grid[1][H.indexOf('Desc-ENG')] === pIt.eng + ' (progress)', 'progress with no note');
+// then completing it still works (progress did not change the item)
+let p3 = post({ idToken: dave, action: 'complete', row: pIt.row, was: pIt, date: '2026-12-07' });
+ok(p3.ok && !p3.current.some(s => s.items.some(x => x.eng === pIt.eng)), 'complete after progress');
 console.log(fails ? fails + ' FAILED' : 'ALL PASSED');
