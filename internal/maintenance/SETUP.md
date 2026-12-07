@@ -78,6 +78,12 @@ Commit and push. After a minute the app is at <https://sailtomorrow.com/internal
   phone last refreshed, nothing is written: the form keeps what was typed, picks up the other changes,
   and asks to save again. Adding and editing need internet. After updating, redeploy the script
   (`node deploy.js` in `gas/`), or the app's Save will fail with "Could not save".
+- **Marking completed:** editors also see a ✓ on each Current item. It asks for the day it was done,
+  set to today; pick another day if it was done earlier (future days are refused). The item's row then moves
+  to the top of the Log tab (row 2), copying every column the two tabs share by header name (Ppl → People)
+  and filling Date-Comp, and is deleted from Current. If someone changed that item in the sheet since the
+  phone last refreshed, nothing moves: the app shows the latest list and asks to try again. Needs internet
+  and the redeployed script (`node deploy.js` in `gas/`).
 - **Recently Repaired** comes from the Log tab, newest first.
 - **Spanish:** the row's Desc-SPA is used first. If it's empty, the app looks in the Translations tab.
   If there's still nothing, the English text is shown with a "falta traducción" mark.
@@ -141,6 +147,7 @@ npm install -g playwright && npx playwright install chromium
 node test/server.js &      # app on :8081, fake Apps Script on :8091
 node test/e2e.js
 node test/deploy-test.js   # deploy.js against a fake Apps Script API
+node test/complete-test.js # the script's "complete" action against the fake sheet
 ```
 `test/sheet.json` is a copy of the sheet's layout. `test/fakegas.js` runs `SheetAccess.gs` + `MaintenanceApp.gs` unchanged in Node,
 with Google sign-in stubbed.

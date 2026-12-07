@@ -1,7 +1,8 @@
 /**
  * Maintenance app — data endpoint for the "Maintenance" sheet.
  * Reads everything (doGet). People who can edit the sheet can also, from the app (doPost):
- * reorder the items of a Current section, add a new item to a section, and edit an item.
+ * reorder the items of a Current section, add a new item to a section, edit an item, and mark an
+ * item completed (its row moves from Current to the top of Log, with the day it was done).
  *
  * Signing in, sessions, "only people the sheet is shared with" and the web endpoint itself come from
  * the shared SheetAccess.gs (internal/google-sheet/). This file only has what is special to Maintenance:
@@ -10,7 +11,7 @@
  *
  * Who can read: exactly the people the sheet is shared with (owner, editors,
  * commenters, viewers). Manage that with the sheet's Share button.
- * Who can reorder, add and edit: the owner and editors only (people who could change the
+ * Who can reorder, add, edit and complete: the owner and editors only (people who could change the
  * sheet themselves). Every change is made to the actual rows of the Current tab.
  * To sign out every phone at once, run `maSignOutEveryone` from the editor.
  *
@@ -49,6 +50,9 @@ var MA_COLUMNS = {
  *       adds a row at the end of that section, with today's Date-Add.
  *   { action: 'edit', row, was: { ...the item as the app last saw it }, item: { ...new values } }
  *       refused with code 'changed' if someone changed that item in the sheet in the meantime.
+ *   { action: 'complete', row, was: { ...the item as the app last saw it }, date: 'yyyy-mm-dd' }
+ *       moves the item to the top of Log with that Date-Comp (the app sends today unless another day
+ *       was picked). Refused with code 'changed' like an edit. Answers with the new `log` too.
  * Each write answers with the new `current` too.
  */
 var SHEET_APP = {
@@ -59,7 +63,8 @@ var SHEET_APP = {
   actions: {
     reorder: function (body) { return { rows: maReorder_(body), current: maReadCurrent_() }; },
     add: function (body) { return { row: maAdd_(body), current: maReadCurrent_() }; },
-    edit: function (body) { return { row: maEdit_(body), current: maReadCurrent_() }; }
+    edit: function (body) { return { row: maEdit_(body), current: maReadCurrent_() }; },
+    complete: function (body) { maComplete_(body); return { current: maReadCurrent_(), log: maReadLog_() }; }
   }
 };
 
@@ -236,25 +241,74 @@ function maEdit_(req) {
   try {
     var sh = saTab_(MA_TABS.current);
     var cols = maColumns_(saGrid_(MA_TABS.current)[0] || []);
-    var all = [];
-    maReadCurrent_().forEach(function (s) { all = all.concat(s.items); });
-    var row = Number(req.row), cur = null;
-    all.forEach(function (x) { if (!cur && x.row === row && x.eng === was.eng) cur = x; });
-    if (!cur) {
-      var same = all.filter(function (x) { return x.eng === was.eng; });
-      if (same.length === 1) cur = same[0];
-    }
-    if (!cur) throw saErr_('changed', 'The item is no longer in the sheet', { gone: true });
+    var cur = maFindUnchanged_(Number(req.row), was, cols);
     var now = maCleanItem_(cur);
-    MA_EDIT_FIELDS.forEach(function (f) {
-      if (cols[f] !== undefined && now[f] !== was[f]) throw saErr_('changed', 'The item was changed in the sheet');
-    });
     MA_EDIT_FIELDS.forEach(function (f) {
       if (cols[f] === undefined || it[f] === now[f]) return;
       sh.getRange(cur.row, cols[f] + 1).setValue(f === 'parts' ? (it.parts ? 'y' : '') : it[f]);
     });
     SpreadsheetApp.flush();
     return cur.row;
+  } finally { lock.releaseLock(); }
+}
+
+/**
+ * The Current item the app means: same sheet row and Desc-ENG, or, if rows moved, the only row with that
+ * Desc-ENG. Refused with code 'changed' if it is gone or any editable field differs from what the app saw.
+ */
+function maFindUnchanged_(row, was, cols) {
+  var all = [], cur = null;
+  maReadCurrent_().forEach(function (s) { all = all.concat(s.items); });
+  all.forEach(function (x) { if (!cur && x.row === row && x.eng === was.eng) cur = x; });
+  if (!cur) {
+    var same = all.filter(function (x) { return x.eng === was.eng; });
+    if (same.length === 1) cur = same[0];
+  }
+  if (!cur) throw saErr_('changed', 'The item is no longer in the sheet', { gone: true });
+  var now = maCleanItem_(cur);
+  MA_EDIT_FIELDS.forEach(function (f) {
+    if (cols[f] !== undefined && now[f] !== was[f]) throw saErr_('changed', 'The item was changed in the sheet');
+  });
+  return cur;
+}
+
+// ---------- completing ----------
+
+/** 'yyyy-mm-dd' -> 'MM/dd/yy' (the sheet's date style), or an error for a bad or future day. */
+function maDoneDate_(s) {
+  var m = String(s || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!m) throw saErr_('bad_request', 'Date must be yyyy-mm-dd');
+  var y = Number(m[1]), mo = Number(m[2]), d = Number(m[3]), day = new Date(y, mo - 1, d);
+  if (y < 2000 || day.getFullYear() !== y || day.getMonth() !== mo - 1 || day.getDate() !== d) throw saErr_('bad_request', 'No such date');
+  if (day.getTime() > Date.now() + 36 * 3600000) throw saErr_('bad_request', 'The date is in the future');   // slack for time zones
+  return m[2] + '/' + m[3] + '/' + m[1].slice(2);
+}
+
+/**
+ * Marks a Current item completed: a new row at the top of Log gets every column the two tabs share
+ * (by header name, e.g. Ppl -> People) plus Date-Comp, then the item's row is deleted from Current.
+ */
+function maComplete_(req) {
+  var was = maCleanItem_(req.was), done = maDoneDate_(req.date);
+  var lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    var sh = saTab_(MA_TABS.current), logSh = saTab_(MA_TABS.log);
+    var grid = saGrid_(MA_TABS.current), cols = maColumns_(grid[0] || []);
+    var logCols = maColumns_(saGrid_(MA_TABS.log)[0] || []);
+    if (logCols.eng === undefined) throw saErr_('setup', 'Column "Desc-ENG" not found in ' + MA_TABS.log);
+    if (logCols.done === undefined) throw saErr_('setup', 'Column "Date-Comp" not found in ' + MA_TABS.log);
+    var cur = maFindUnchanged_(Number(req.row), was, cols);
+    var src = grid[cur.row - 1] || [];
+    // under the headers, taking the formatting of the row below (the newest entry) rather than the headers'
+    if (logSh.getLastRow() >= 2) logSh.insertRowBefore(2); else logSh.insertRowAfter(1);
+    Object.keys(MA_COLUMNS).forEach(function (f) {
+      if (logCols[f] === undefined) return;
+      var v = f === 'done' ? done : cols[f] === undefined ? '' : saClean_(src[cols[f]]);
+      if (v !== '') logSh.getRange(2, logCols[f] + 1).setValue(v);
+    });
+    sh.deleteRow(cur.row);
+    SpreadsheetApp.flush();
   } finally { lock.releaseLock(); }
 }
 

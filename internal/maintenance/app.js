@@ -1,12 +1,12 @@
 /* Maintenance — view of the Maintenance Google Sheet, offline-capable.
- * Editors can also add, edit and reorder Current items; every change is made in the sheet itself.
+ * Editors can also add, edit, reorder and complete Current items; every change is made in the sheet itself.
  * Built on the SuperValue app pattern: Apps Script endpoint + static web app + localStorage copy.
  * Access: one-tap Google sign-in; the script only answers people the sheet is shared with.
  * Signing in and talking to the sheet's script is done by the shared ../google-sheet/google-sheet.js. */
 (function () {
   'use strict';
 
-  var VERSION = '1.5.0';
+  var VERSION = '1.6.0';
   var CFG = window.MA_CONFIG || {};
 
   // ---------- text ----------
@@ -35,7 +35,11 @@
       needEng: 'Write the description in English.', editOnline: 'Adding and editing need internet.',
       itemChanged: 'Someone else changed this item in the sheet meanwhile. Their changes are now in the form too. Check it and save again.',
       itemGone: 'This item was changed or removed in the sheet. Close this and open the item again.', secChanged: 'The sheet was changed by someone else. Check the section and save again.',
-      notEditorEdit: 'Only people who can edit the sheet can add or edit items.', editFailed: 'Could not save. Try again.'
+      notEditorEdit: 'Only people who can edit the sheet can add or edit items.', editFailed: 'Could not save. Try again.',
+      complete: 'Mark completed', doneBtn: 'Completed', doneTitle: 'Mark as completed', doneOn: 'Completed on',
+      doneHint: 'Today, unless you pick another day.', doneBad: 'Pick today or an earlier day.', itemDone: 'Completed · moved to the Log',
+      doneChanged: 'Someone else changed this item in the sheet meanwhile. The list is updated: check it and tap Completed again.',
+      notEditorDone: 'Only people who can edit the sheet can mark items completed.', doneOnline: 'Marking items completed needs internet.'
     },
     es: {
       title: 'Mantenimiento', search: 'Buscar…', signIn: 'Inicie sesión para ver la lista de mantenimiento',
@@ -61,7 +65,11 @@
       needEng: 'Escriba la descripción en inglés.', editOnline: 'Para agregar o editar se necesita internet.',
       itemChanged: 'Otra persona cambió este artículo en la hoja. Sus cambios ya están en el formulario. Revíselo y guarde de nuevo.',
       itemGone: 'Este artículo se cambió o se quitó en la hoja. Cierre esto y abra el artículo de nuevo.', secChanged: 'Otra persona cambió la hoja. Revise la sección y guarde de nuevo.',
-      notEditorEdit: 'Solo quienes pueden editar la hoja pueden agregar o editar artículos.', editFailed: 'No se pudo guardar. Intente de nuevo.'
+      notEditorEdit: 'Solo quienes pueden editar la hoja pueden agregar o editar artículos.', editFailed: 'No se pudo guardar. Intente de nuevo.',
+      complete: 'Marcar completado', doneBtn: 'Completado', doneTitle: 'Marcar como completado', doneOn: 'Completado el',
+      doneHint: 'Hoy, salvo que elija otro día.', doneBad: 'Elija hoy o un día anterior.', itemDone: 'Completado · pasado al registro',
+      doneChanged: 'Otra persona cambió este artículo en la hoja. La lista está actualizada: revísela y toque Completado otra vez.',
+      notEditorDone: 'Solo quienes pueden editar la hoja pueden marcar artículos como completados.', doneOnline: 'Para marcar como completado se necesita internet.'
     }
   };
   // Spanish names for the sheet's section titles. The Translations tab overrides these.
@@ -126,6 +134,11 @@
     if ((m = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/))) return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
     return null;
   }
+  /** A Date -> 'yyyy-mm-dd' in this phone's time zone (what <input type=date> uses). */
+  function isoDay(d) {
+    var p = function (n) { return (n < 10 ? '0' : '') + n; };
+    return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate());
+  }
   function fmtDate(s) {
     var d = parseDate(s); if (!d) return s;
     var opts = { month: 'short', day: 'numeric' };
@@ -184,10 +197,11 @@
     var body = '<div class="desc">' + esc(desc) + '</div>' +
       (tags ? '<div class="tags">' + tags + '</div>' : '') +
       (meta.length ? '<div class="meta">' + meta.join('') + '</div>' : '');
-    if (!ord && ed !== undefined) {   // editors: a pencil opens the item's form
+    if (!ord && ed !== undefined) {   // editors: ✓ marks the item completed, a pencil opens its form
+      var at = '" data-s="' + ed + '" data-row="' + it.row + '" aria-label="';
       return '<li class="item ed' + (missing ? ' untranslated' : '') + '"><div class="body">' + body + '</div><div class="ctl">' +
-        '<button type="button" class="pen" data-act="edit" data-s="' + ed + '" data-row="' + it.row + '" aria-label="' + esc(t('edit')) +
-        '" title="' + esc(t('edit')) + '">✎</button></div></li>';
+        '<button type="button" class="pen ok" data-act="done' + at + esc(t('complete')) + '" title="' + esc(t('complete')) + '">✓</button>' +
+        '<button type="button" class="pen" data-act="edit' + at + esc(t('edit')) + '" title="' + esc(t('edit')) + '">✎</button></div></li>';
     }
     if (!ord) return '<li class="item' + (missing ? ' untranslated' : '') + '">' + body + '</li>';
     // reorder mode: ord = { s: section index, i: index in the section, group: 'p' | 'n' }
@@ -478,7 +492,7 @@
       if (pick < 0) secs.forEach(function (s, i) { if (pick < 0 && /^current items$/i.test(s.title)) pick = i; });
       si = Math.max(0, pick);
     }
-    E = { si: si, row: row || 0, was: row ? JSON.parse(JSON.stringify(it)) : null };
+    E = { mode: 'edit', si: si, row: row || 0, was: row ? JSON.parse(JSON.stringify(it)) : null };
     var opts = secs.map(function (s, i) {
       return '<option value="' + i + '"' + (i === si ? ' selected' : '') + '>' + esc(sectionName(s.title)) + '</option>'; }).join('');
     var lists = ['system', 'component', 'loc', 'people'].map(function (f) {
@@ -498,14 +512,78 @@
     dlg.showModal();
     if (!row) dlg.querySelector('[name=eng]').focus();
   }
+  /** The "Mark as completed" form: the day is today unless another one is picked. */
+  function openDone(si, row) {
+    if (!online()) { toast(t('doneOnline')); return; }
+    var sec = (S.data.current || [])[si], it = sec && sec.items.filter(function (x) { return x.row === row; })[0];
+    if (!it) return;
+    var today = isoDay(new Date()), desc = trDesc(it) || it.eng;
+    E = { mode: 'done', si: si, row: row, was: JSON.parse(JSON.stringify(it)) };
+    dlg.innerHTML = '<form class="sheet editf donef" novalidate>' +
+      '<h2>' + esc(t('doneTitle')) + '</h2>' +
+      '<p class="what">' + esc(desc) + '</p>' +
+      '<label>' + esc(t('doneOn')) + '<input type="date" name="date" value="' + today + '" max="' + today + '" required></label>' +
+      '<p class="hint">' + esc(t('doneHint')) + '</p>' +
+      '<p class="err" hidden></p>' +
+      '<div class="two"><button type="button" class="btn" data-act="edit-cancel">' + esc(t('cancel')) + '</button>' +
+      '<button type="submit" class="btn primary">✓ ' + esc(t('doneBtn')) + '</button></div></form>';
+    dlg.showModal();
+    dlg.querySelector('[type=submit]').focus();   // one tap for today; the date box is there to pick another day
+  }
   function formError(msg) { var p = dlg.querySelector('.err'); if (p) { p.textContent = msg || ''; p.hidden = !msg; } }
   function closeEditor() { E = null; if (dlg.open) dlg.close(); }
 
   dlg.addEventListener('close', function () { E = null; });
-  dlg.addEventListener('input', function (e) { if (e.target.name === 'eng' && e.target.value.trim()) formError(''); });
+  dlg.addEventListener('input', function (e) {
+    if (e.target.name === 'eng' && e.target.value.trim()) formError('');
+    if (e.target.name === 'date') formError(okDay(e.target.value) ? '' : t('doneBad'));
+  });
+  function okDay(v) { return /^\d{4}-\d{2}-\d{2}$/.test(v) && v <= isoDay(new Date()); }
+
+  function submitDone(f) {
+    var date = f.date.value;
+    if (!okDay(date)) { formError(t('doneBad')); f.date.focus(); return; }
+    if (!online()) { formError(t('doneOnline')); return; }
+    if (!signedIn()) { formError(t('editFailed')); refresh(); return; }
+    if (S.saving || dirty.length) { setTimeout(function () { f.requestSubmit(); }, 300); return; }   // a new order is still being saved
+    var body = { action: 'complete', row: E.row, was: E.was, date: date };
+    var btn = f.querySelector('[type=submit]'), label = btn.textContent; btn.disabled = true; btn.textContent = t('saving');
+    formError('');
+    S.saving = true; renderSync();
+    var res = null;
+    sheet.write(body)
+      .then(function (r) { res = r; }, function () { res = null; })
+      .then(function () {
+        S.saving = false;
+        if (btn.isConnected) { btn.disabled = false; btn.textContent = label; }
+        if (res && res.ok) {
+          S.data.current = res.current || S.data.current; S.data.log = res.log || S.data.log; S.lastSync = Date.now();
+          store('data', S.data); store('lastSync', S.lastSync);
+          closeEditor(); toast(t('itemDone'));
+          render(); saveNext();
+          return;
+        }
+        if (!res || res.code !== 'changed') {
+          formError(res && res.code === 'not_editor' ? t('notEditorDone') : t('editFailed'));
+          saveNext(); return;
+        }
+        // the sheet changed meanwhile: show the latest list; if the item is still there, let them check it and try again
+        refreshAfterSave = false;
+        Promise.resolve(refresh(true)).then(function () {
+          if (!E) return;
+          var hit = res.gone ? null : findItem(E.row, E.was.eng);
+          if (!hit) { formError(t('itemGone')); btn.disabled = true; return; }
+          E.row = hit.it.row; E.si = hit.si; E.was = JSON.parse(JSON.stringify(hit.it));
+          var w = dlg.querySelector('.what'); if (w) w.textContent = trDesc(hit.it) || hit.it.eng;
+          formError(t('doneChanged'));
+        });
+      });
+  }
+
   dlg.addEventListener('submit', function (e) {
     e.preventDefault();
     if (!E) return;
+    if (E.mode === 'done') { submitDone(e.target); return; }
     var f = e.target, item = { parts: f.parts.checked };
     FIELDS.forEach(function (k) { item[k] = f[k].value.trim(); });
     if (!item.eng) { formError(t('needEng')); f.eng.focus(); return; }
@@ -580,6 +658,7 @@
     }
     if (act === 'add') { openEditor(null, 0); return; }
     if (act === 'edit') { openEditor(Number(a.dataset.s), Number(a.dataset.row)); return; }
+    if (act === 'done') { openDone(Number(a.dataset.s), Number(a.dataset.row)); return; }
     if (act === 'edit-cancel') { closeEditor(); return; }
     if (act === 'switch') { signOut(); sheet.signIn(); }
     else if (act === 'refresh') { $('#acct').close(); refresh(true); }

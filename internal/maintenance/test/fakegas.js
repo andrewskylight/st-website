@@ -39,6 +39,9 @@ function makeSheet(name, grid) {
     },
     // Sheet.insertRowAfter(afterPosition): a new empty row below that row
     insertRowAfter: after => { while (g.length < after) g.push([]); g.splice(after, 0, []); moves.inserts++; },
+    // Sheet.insertRowBefore(beforePosition) / Sheet.deleteRow(rowPosition)
+    insertRowBefore: before => { while (g.length < before - 1) g.push([]); g.splice(before - 1, 0, []); moves.inserts++; },
+    deleteRow: r => { g.splice(r - 1, 1); moves.deletes = (moves.deletes || 0) + 1; },
     grid: g
   };
 }
