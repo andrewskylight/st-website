@@ -7,7 +7,7 @@
 //   the background.
 // - Other sites (Google sign-in, Sheets API, maps) are never cached here.
 
-const VERSION = '94d0ed8db1';
+const VERSION = '28181c335a';
 const CACHE = 'phoenix-internal-' + VERSION;
 const PRECACHE = [
   "/internal/",

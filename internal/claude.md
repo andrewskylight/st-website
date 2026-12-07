@@ -44,10 +44,23 @@
 - Spanish: `name-spa.html`
 - HTML goes in the folder matching the MD subfolder (e.g., `md/maintenance/` → `maintenance/`)
 
-## index.html
+## index.html (the landing page)
 
-- Add both ENG and ESP links whenever a new page pair is created
-- Group links under a `<div class="section">` with a `<div class="section-title">` label
+`internal/index.html` is maintained by hand (there is no generator). Keep its structure:
+
+- `<head>`: title "Phoenix Internal", the robots `noindex, nofollow` meta, `css/style.css`, and the `<!-- app -->` block
+  (manifest, icons, `pwa.js`). Do not write the `<!-- app -->` block yourself: `python build-app.py` adds it if missing
+- `<body>`: `<h1>Phoenix — Internal</h1>`, the one-line intro, the `#search` filter box, one `<hr>`, then the sections,
+  then the filter `<script>` at the end (it hides links and sections that don't match; leave it as is)
+- Each section is `<div class="section">` with a `<div class="section-title">` label and a `<ul>` of `<li><a href="...">` links.
+  Links are relative to `internal/` (e.g. `operations/routes-eng.html`, `ledger/`)
+- Section order: **Applications**, Operations, Maintenance, How-To. Add a new topic section only when a page fits none of them
+- **Applications** (always first) holds every web app, one link each: SuperValue (`supervalue/`), Maintenance
+  (`maintenance/?lang=en` and `maintenance/?lang=es`, one link per language), Ledger (`ledger/`). When a new app is
+  added, link it here and nowhere else. Apps are the folders listed under `SEPARATE_APPS` in `build-app.py`
+- Topic sections hold the reference pages. Add both ENG and ESP links whenever a new page pair is created, ENG first,
+  labelled `Name — ENG` / `Nombre — ESP`
+- After changing index.html or adding pages, run `python build-app.py` so the offline copy (`sw.js`) picks them up
 
 ## maintenance
 
@@ -65,5 +78,5 @@
 ## ledger
 
 - The Ledger is a web app: `ledger/index.html`, reading and writing the Andrew-Cash tab of the Andrew-Cash sheet. Setup and deployment: `ledger/SETUP.md`
-- The sheet has its own Apps Script (Pig_Calcs project: handleEdit, journalSheet_AddRowTop, Stripe). Keep the tab's layout (row 2 blank entry row, newest on top, Balance formula) and do not change those files; `gas/deploy.js` only replaces SheetAccess and LedgerApp
+- The sheet has its own Apps Script (project "Ledger", formerly "Pig_Calcs": handleEdit, journalSheet_AddRowTop, Stripe). Keep the tab's layout (row 2 blank entry row, newest on top, Balance formula) and do not change those files; `gas/deploy.js` only replaces SheetAccess and LedgerApp
 - Like `supervalue/`, it is a separate installable app listed under `SEPARATE_APPS` in `build-app.py`, and uses the shared code in `google-sheet/`

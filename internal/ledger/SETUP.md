@@ -1,8 +1,8 @@
 # Ledger app — setup
 
-The app is at https://sailtomorrow.com/internal/ledger/ (linked from the Phoenix Internal home page, under Office).
+The app is at https://sailtomorrow.com/internal/ledger/ (linked from the Phoenix Internal home page, under Applications).
 It reads and writes the **Andrew-Cash** tab of the Andrew-Cash sheet through the sheet's own Apps Script project
-(called "Pig_Calcs"; Script ID in `gas/deploy.json`).
+(called "Ledger", formerly "Pig_Calcs"; Script ID in `gas/deploy.json`).
 
 ## What it does
 
@@ -38,7 +38,7 @@ To sign out every phone, run `lgSignOutEveryone` in the Apps Script editor.
 ## First-time setup (Andrew, signed in as andrew@sailtomorrow.com)
 
 1. **Add the two files by hand** (`deploy.js` can only update an existing web app). In the sheet: **Extensions →
-   Apps Script** (the "Pig_Calcs" project). Add a script file `SheetAccess` with the contents of
+   Apps Script** (the "Ledger" project). Add a script file `SheetAccess` with the contents of
    `internal/google-sheet/SheetAccess.gs`, and set its `SA_CLIENT_ID` line to the `clientId` in `config.js`.
    Add a script file `LedgerApp` with the contents of `gas/LedgerApp.gs`. Save. Leave the other files alone.
 2. **Approve.** In Apps Script pick **lgSetup** → **Run** → approve every permission (especially "Connect to an
