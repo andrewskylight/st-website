@@ -5,7 +5,7 @@
 (function () {
   'use strict';
 
-  var VERSION = '1.0.0';
+  var VERSION = '1.0.1';
   var CFG = window.APP_CONFIG || {};
   var P = 'lg.';   // localStorage prefix (google-sheet.js uses lg.gs.)
 

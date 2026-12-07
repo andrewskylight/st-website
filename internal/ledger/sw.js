@@ -1,7 +1,7 @@
 /* Offline cache for the app itself (scope: /internal/ledger/).
  * Sheet data lives in localStorage; Google sign-in and the Apps Script endpoint are other origins and are never cached.
  * The shared sign-in module lives outside this folder (../google-sheet/) and is cached here too. */
-var CACHE = 'lg-v1.0.0';
+var CACHE = 'lg-v1.0.1';
 var SHARED = ['../google-sheet/google-sheet.js'];
 var FILES = ['./', 'index.html', 'app.js', 'config.js', 'styles.css', 'manifest.webmanifest',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png'].concat(SHARED);
