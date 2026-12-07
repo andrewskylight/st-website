@@ -56,7 +56,7 @@ var MA_COLUMNS = {
  *       was picked). Refused with code 'changed' like an edit. Answers with the new `log` too.
  *   { action: 'progress', row, was, date: 'yyyy-mm-dd', note }
  *       progress without finishing: like 'complete', but the item stays in Current and the Log entry's
- *       descriptions end in "(progress: note)" / "(avance: note)".
+ *       descriptions are "note #item" (Desc-ENG and, if the item has one, Desc-SPA).
  * Each write answers with the new `current` too.
  */
 var SHEET_APP = {
@@ -301,7 +301,7 @@ function maProgress_(req) { maToLog_(req, true); }
 /**
  * Writes a Current item to the top of Log: every column the two tabs share (by header name, e.g. Ppl -> People)
  * plus Date-Comp. Completed (keep = false): the item's row is then deleted from Current.
- * Progress (keep = true): the row stays, and the Log descriptions say "progress" plus the note, if any.
+ * Progress (keep = true): the row stays, and the Log descriptions are the note, if any, then #the item.
  */
 function maToLog_(req, keep) {
   var was = maCleanItem_(req.was), done = maDoneDate_(req.date);
@@ -321,8 +321,7 @@ function maToLog_(req, keep) {
     Object.keys(MA_COLUMNS).forEach(function (f) {
       if (logCols[f] === undefined) return;
       var v = f === 'done' ? done : cols[f] === undefined ? '' : saClean_(src[cols[f]]);
-      if (keep && f === 'eng') v = maProgressText_(v, 'progress', note);
-      if (keep && f === 'spa' && v) v = maProgressText_(v, 'avance', note);
+      if (keep && (f === 'eng' || (f === 'spa' && v))) v = maProgressText_(v, note);
       if (v !== '') logSh.getRange(2, logCols[f] + 1).setValue(v);
     });
     if (!keep) sh.deleteRow(cur.row);
@@ -330,8 +329,8 @@ function maToLog_(req, keep) {
   } finally { lock.releaseLock(); }
 }
 
-/** "Fix the pump" -> "Fix the pump (progress: new seal fitted)", or "(progress)" with no note. */
-function maProgressText_(desc, word, note) { return desc + ' (' + word + (note ? ': ' + note : '') + ')'; }
+/** Note "New seal fitted" on "Fix the pump" -> "New seal fitted #Fix the pump"; no note -> "#Fix the pump". */
+function maProgressText_(desc, note) { return (note ? note + ' ' : '') + '#' + desc; }
 
 function maReadLog_() {
   var g = saGrid_(MA_TABS.log);

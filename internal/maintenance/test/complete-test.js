@@ -63,11 +63,11 @@ ok(p1.current.some(s => s.items.some(x => x.eng === pIt.eng && x.row === pIt.row
 ok(p1.log.length === nLog2 + 1, 'one more Log item');
 const L2 = gas.sheets.Log.grid;
 console.log('progress row', L2[1].join('|'));
-ok(L2[1][H.indexOf('Desc-ENG')] === pIt.eng + ' (progress: new seal fitted)', 'Log Desc-ENG says progress + note');
+ok(L2[1][H.indexOf('Desc-ENG')] === 'new seal fitted #' + pIt.eng, 'Log Desc-ENG is note #item');
 ok(L2[1][H.indexOf('Date-Comp')] === '12/06/26', 'progress Date-Comp is the chosen day');
-ok(!pIt.spa || L2[1][H.indexOf('Desc-SPA')] === pIt.spa + ' (avance: new seal fitted)', 'Log Desc-SPA says avance');
+ok(!pIt.spa || L2[1][H.indexOf('Desc-SPA')] === 'new seal fitted #' + pIt.spa, 'Log Desc-SPA is note #item');
 let p2 = post({ idToken: dave, action: 'progress', row: pIt.row, was: pIt, date: '2026-12-07' });
-ok(p2.ok && gas.sheets.Log.grid[1][H.indexOf('Desc-ENG')] === pIt.eng + ' (progress)', 'progress with no note');
+ok(p2.ok && gas.sheets.Log.grid[1][H.indexOf('Desc-ENG')] === '#' + pIt.eng, 'progress with no note');
 // then completing it still works (progress did not change the item)
 let p3 = post({ idToken: dave, action: 'complete', row: pIt.row, was: pIt, date: '2026-12-07' });
 ok(p3.ok && !p3.current.some(s => s.items.some(x => x.eng === pIt.eng)), 'complete after progress');
