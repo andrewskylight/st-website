@@ -64,6 +64,7 @@
 
 ## google-sheet (shared code of the web apps)
 
+- How the apps fit together after the move to `apps/` (layout, shared code, deploying, versions, reinstalling on phones): `apps/CLAUDE.md`
 - `apps/google-sheet/` holds what SuperValue, Ledger and Maintenance share: sign-in (`google-sheet.js`, `SheetAccess.gs`),
   saving offline (`offline-sync.js`) and the service worker (`app-sw.js`). See `apps/google-sheet/README.md`
 - Never copy these files into an app folder. A change to `SheetAccess.gs` needs `node deploy.js` in each app's `gas/`
