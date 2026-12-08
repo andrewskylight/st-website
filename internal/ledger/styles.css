@@ -218,3 +218,5 @@ pre.wa { white-space: pre-wrap; font: inherit; font-size: .9rem; background: var
 table.tips { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; margin: 6px 0 10px; }
 table.tips th, table.tips td { text-align: right; padding: 5px 4px; border-top: 1px solid var(--line); font-size: .9rem; }
 table.tips th:first-child, table.tips td:first-child { text-align: left; }
+.tools { align-items: center; gap: 10px; }
+.linkish { background: none; border: 0; padding: 4px 0; color: inherit; opacity: .7; font: inherit; font-size: .85em; text-decoration: underline; cursor: pointer; }

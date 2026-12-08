@@ -44,7 +44,8 @@ var LG_COLUMNS = {
 };
 
 // A project with more than the ledger (PhxApp.gs) defines lgMoreRead_(params, user) -> extra fields for every read,
-// and lgMoreActions_() -> { name: function (body, user) }. They are looked up on each call, so file order doesn't matter.
+// lgMoreActions_() -> { name: function (body, user) } and lgMoreOps_() -> { name: function (op, user) } (queued changes,
+// like LG_OPS). They are looked up on each call, so file order doesn't matter.
 var LG_ACTIONS = {
   add:    function (body) { return saWithLock_(function () { var r = lgAdd_(body.entry); return lgAnswer_({ row: r }); }); },
   edit:   function (body) { return saWithLock_(function () { var r = lgEdit_(body); return lgAnswer_({ row: r }); }); },
@@ -65,18 +66,25 @@ var SHEET_APP = {
     return all;
   },
   // changes saved on the phone, sent in a batch (SheetAccess saBatch_); the answer is the fresh read
-  ops: {
-    add:    function (op) { return saWithLock_(function () { lgAdd_(op.entry); return { shifts: [{ at: LG_FIRST_ROW, by: 1 }] }; }); },
-    edit:   function (op) {
-      return saWithLock_(function () {
-        try { lgEdit_(op); } catch (err) {   // someone already made the same change in the sheet: nothing left to do
-          var now = err && err.extra && err.extra.now;
-          if (!(err.code === 'changed' && now && lgKey_(now) === lgKey_(op.entry))) throw err;
-        }
-      });
-    },
-    'delete': function (op) { return saWithLock_(function () { var r = lgDelete_(op); return r ? { shifts: [{ at: r + 1, by: -1 }] } : null; }); }
+  get ops() {
+    var all = {}, k, more = typeof lgMoreOps_ === 'function' ? lgMoreOps_() : {};
+    for (k in LG_OPS) all[k] = LG_OPS[k];
+    for (k in more) all[k] = more[k];
+    return all;
   }
+};
+
+var LG_OPS = {
+  add:    function (op) { return saWithLock_(function () { lgAdd_(op.entry); return { shifts: [{ at: LG_FIRST_ROW, by: 1 }] }; }); },
+  edit:   function (op) {
+    return saWithLock_(function () {
+      try { lgEdit_(op); } catch (err) {   // someone already made the same change in the sheet: nothing left to do
+        var now = err && err.extra && err.extra.now;
+        if (!(err.code === 'changed' && now && lgKey_(now) === lgKey_(op.entry))) throw err;
+      }
+    });
+  },
+  'delete': function (op) { return saWithLock_(function () { var r = lgDelete_(op); return r ? { shifts: [{ at: r + 1, by: -1 }] } : null; }); }
 };
 
 // ---------- setup ----------

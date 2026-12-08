@@ -106,4 +106,39 @@ ok('the ledger actions work on PHX-Cash', () => {
   const r = act.add({ entry: { date: '2026-11-21', account: 'Fuel', out: 30, done: true } });
   assert.strictEqual(r.entries[0].account, 'Fuel'); assert.strictEqual(T('PHX-Cash').view()[2][1], 'Fuel');
 });
+const batch = (ops, email) => plain(A.saBatch_({ ops: ops.map((o, i) => Object.assign({ id: 'op' + (++batch.n) }, o)) }, { email: email || 'crew@example.com' }, A.SHEET_APP));
+batch.n = 0;
+const was = e => ({ date: e.date, account: e.account, notes: e.notes, out: e.out, in: e['in'], done: e.done });
+ok('queued from the phone: save, Stripe, Log it, count and crew tips in one batch, in order', () => {
+  const before = plain(A.SHEET_APP.read({}, {}));
+  const fuel = before.entries.find(e => e.account === 'Fuel');
+  const rows = before.entries.length;
+  const r = batch([
+    { action: 'pigSave', date: '2026-11-23', ppl: 7, cardGross: '', from: before.pig.date },
+    { action: 'pigStripe', date: '2026-11-23' },
+    { action: 'pigLog', date: '2026-11-23' },
+    { action: 'edit', row: fuel.row, was: was(fuel), entry: Object.assign(was(fuel), { notes: 'diesel' }) },   // its row moves down
+    { action: 'cashSave', counts: [[2]] },
+    { action: 'crewTips' }
+  ]);
+  assert.deepStrictEqual(r.results.map(x => x.ok), [true, true, true, true, true, true], JSON.stringify(r.results));
+  assert.strictEqual(r.pig.date, '2026-11-23'); assert.strictEqual(r.pig.ppl, 7); assert.strictEqual(r.pig.cardGross, 0); assert.strictEqual(r.pig.logged, true);
+  assert.strictEqual(r.entries.length, rows + 1, 'Log it added the Pig Lovers entry'); assert.strictEqual(r.entries[0].account, 'Pig Lovers');
+  assert.strictEqual(r.entries.find(e => e.account === 'Fuel').notes, 'diesel');
+  assert.strictEqual(r.cash.rows[0][0], 2);
+  assert.strictEqual(r.tipsLast.by, 'crew@example.com'); assert.strictEqual(r.tipsLast.tips.length, 3);
+  assert.deepStrictEqual(batch([{ action: 'crewTips' }]).results.map(x => x.ok), [true], 'tips already in: nothing to add');
+});
+ok('queued changes made for another day are refused, the rest of the batch goes on', () => {
+  const r = batch([{ action: 'pigLog', date: '2026-11-19' }, { action: 'pigSave', date: '2026-11-22', ppl: 1, cardGross: '', from: '2026-11-19' },
+    { action: 'cashSave', counts: [[3]] }]);
+  assert.deepStrictEqual(r.results.map(x => x.code || 'ok'), ['changed', 'changed', 'ok']);
+  assert.strictEqual(r.pig.date, '2026-11-23'); assert.strictEqual(r.cash.rows[0][0], 3);
+});
+ok('a queued Stripe change without the key goes to review, it does not hold up the batch', () => {
+  delete gas.props.STRIPE_SECRET_KEY;
+  const r = batch([{ action: 'pigStripe', date: '2026-11-23' }, { action: 'crewTips' }, { action: 'cashSave', counts: [[4]] }]);
+  assert.deepStrictEqual(r.results.map(x => x.code || 'ok'), ['stripe', 'stripe', 'ok']);
+  gas.props.STRIPE_SECRET_KEY = 'sk_test_x';
+});
 console.log(pass + ' passed');

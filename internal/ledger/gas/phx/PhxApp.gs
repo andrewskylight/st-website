@@ -11,15 +11,20 @@
  *   pig:  the PigL-Calcs day { date, ppl, cardGross, totalSales, cardActual, pplByCard, cash, crewTips, toPhx,
  *         opening, closing, breakdown: [{ amount, pers, customer }], messages: [phx, guests], logged, posted }
  *   cash: the Cash Calcs count { denoms: [1, 5, ...], rows: [[count per denomination], ...], totals: [...], total }
+ *   tipsLast: the last crew tips check { at (ms), by (email), tips: [{ date, stripe, sheet, diff }] }, or null
  *
- * Actions (owner and editors; they need signal, so the app sends them straight away, not through the outbox):
- *   { action: 'pigSave', date: 'yyyy-mm-dd', ppl, cardGross }  writes the day's inputs. A new date starts a new day
- *                       the way the sheet's Reset does (opening balance from PHX-Cash, inputs and Stripe list cleared)
- *   { action: 'pigStripe' }   card payments of that day from Stripe into C3, and the list of payments (F:H)
- *   { action: 'pigLog' }      Log It: PigL-Log row, WhatsApp messages, and the "Pig Lovers" entry in PHX-Cash
+ * Changes (owner and editors). The app saves them on the phone first and sends them in the ledger's batch when
+ * there is signal (lgMoreOps_, with an id each, in the order they were made); the older single actions
+ * (lgMoreActions_, same names, sent straight away) still work for phones on an older version of the app:
+ *   { action: 'pigSave', date: 'yyyy-mm-dd', ppl, cardGross, from }  writes the day's inputs. A new date starts a new
+ *                       day the way the sheet's Reset does (opening balance from PHX-Cash, inputs and Stripe list
+ *                       cleared). `from` (the day the phone showed) is refused if the sheet moved to a third day meanwhile
+ *   { action: 'pigStripe', date }   card payments of that day from Stripe into C3, and the list of payments (F:H)
+ *   { action: 'pigLog', date }      Log It: PigL-Log row, WhatsApp messages, and the "Pig Lovers" entry in PHX-Cash
+ *                       (`date`: refused if the sheet is on another day by then)
  *   { action: 'cashSave', counts: [[...], ...] }   the Cash Calcs counts (rows from 2, columns B:G)
  *   { action: 'crewTips' }    the sheet's crew tips check: Stripe tips of the last 3 days against the "Crew Tips"
- *                             entries in PHX-Cash; adds one pending entry per day that differs
+ *                             entries in PHX-Cash; adds one pending entry per day that differs (kept as tipsLast)
  * The sheet's Reset (resetSpreadSheetValues) is never called: it works on whichever tab is open.
  */
 
@@ -46,7 +51,53 @@ function phxSignOutEveryone() { saSignOutEveryone(); }
 
 // ---------- what every read adds ----------
 
-function lgMoreRead_() { return { book: 'phx', pig: phxPig_(), cash: phxCash_() }; }
+function lgMoreRead_() { return { book: 'phx', pig: phxPig_(), cash: phxCash_(), tipsLast: phxTipsLast_() }; }
+
+/** The same changes, queued on the phone and sent in a batch (SheetAccess saBatch_; the answer is the fresh read). */
+function lgMoreOps_() {
+  return {
+    pigSave:   function (op) { return saWithLock_(function () { phxSameDay_(op.from, op.date); phxPigSave_(op); }); },
+    pigStripe: function (op) { return saWithLock_(function () { phxSameDay_(op.date); phxOpStripe_(phxPigStripe_); }); },
+    pigLog:    function (op) { return saWithLock_(function () { phxSameDay_(op.date); return phxRowsAdded_(phxPigLog_); }); },
+    cashSave:  function (op) { return saWithLock_(function () { phxCashSave_(op); }); },
+    crewTips:  function (op, user) {
+      return saWithLock_(function () {
+        return phxRowsAdded_(function () { phxKeepTips_(phxOpStripe_(phxCrewTips_), user); });
+      });
+    }
+  };
+}
+
+/** A queued change made for one day (yyyy-mm-dd) is refused once the sheet is on another day. `also`: a second
+ *  day that is fine too (pigSave: the new day it starts). */
+function phxSameDay_(day, also) {
+  if (!day) return;
+  var now = phxYmd_(saTab_(PHX_PIG_TAB).getRange(PigL_Date).getValue());
+  if (now !== day && now !== also) throw saErr_('changed', 'Pig Lovers is on another day in the sheet now (' + (now || 'no date') + ').');
+}
+
+/** In a batch, a missing Stripe key is this change's problem (it goes to the phone's review list), not the batch's. */
+function phxOpStripe_(fn) {
+  try { return fn(); } catch (err) {
+    if (err && err.code === 'setup') throw saErr_('stripe', err.message);
+    throw err;
+  }
+}
+
+/** Runs fn; entries it adds to the top of PHX-Cash move the rows the later changes of the batch name. */
+function phxRowsAdded_(fn) {
+  var sh = saTab_(lgTab_()), before = sh.getLastRow();
+  fn();
+  var by = sh.getLastRow() - before;
+  return by > 0 ? { shifts: [{ at: LG_FIRST_ROW, by: by }] } : null;
+}
+
+function phxKeepTips_(tips, user) {
+  PropertiesService.getScriptProperties().setProperty('PHX_TIPS_LAST', JSON.stringify({ at: Date.now(), by: (user && user.email) || '', tips: tips }));
+}
+function phxTipsLast_() {
+  try { return JSON.parse(PropertiesService.getScriptProperties().getProperty('PHX_TIPS_LAST') || 'null'); } catch (e) { return null; }
+}
 
 function lgMoreActions_() {
   return {
@@ -54,7 +105,7 @@ function lgMoreActions_() {
     pigStripe: function () { return saWithLock_(function () { var n = phxPigStripe_(); return { pig: phxPig_(), stripeCount: n }; }); },
     pigLog:    function () { return saWithLock_(function () { phxPigLog_(); return lgAnswer_({ pig: phxPig_() }); }); },
     cashSave:  function (body) { return saWithLock_(function () { phxCashSave_(body); return { cash: phxCash_() }; }); },
-    crewTips:  function () { return saWithLock_(function () { var t = phxCrewTips_(); return lgAnswer_({ tips: t }); }); }
+    crewTips:  function (body, user) { return saWithLock_(function () { var t = phxCrewTips_(); phxKeepTips_(t, user); return lgAnswer_({ tips: t, tipsLast: phxTipsLast_() }); }); }
   };
 }
 

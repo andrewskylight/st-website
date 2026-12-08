@@ -7,12 +7,13 @@
  * phone first (the shared outbox, ../google-sheet/offline-sync.js, one per book) and made in the sheet when there
  * is signal, the same way the sheet's own script does it (gas/LedgerApp.gs). A change the sheet refuses waits in a
  * review list. The last copy of each book is kept in localStorage for offline viewing.
- * Pig Lovers, Cash count and Crew tips need signal: they run the sheet's own formulas and Stripe (gas/phx/PhxApp.gs).
+ * Pig Lovers, Cash count and Crew tips work the same way: saved on the phone, sent in the same queue, in order. The
+ * sheet's own formulas and Stripe then do the rest (gas/phx/PhxApp.gs); their totals show once the sheet has the change.
  * Menus and labels are in English or Spanish; what is written in the sheet is shown as it is. */
 (function () {
   'use strict';
 
-  var VERSION = '1.2.0';
+  var VERSION = '1.3.0';
   var CFG = window.APP_CONFIG || {};
   var FIRST_ROW = 3;   // a new entry goes to this sheet row (row 2 is the sheet's blank entry row)
   var BOOK_DEFS = (CFG.books || [{ id: 'andrew', name: 'Andrew', scriptUrl: CFG.scriptUrl }]).map(function (d) {
@@ -68,7 +69,8 @@
       rvNew: 'New entry', rvEdit: 'Edit', rvDelete: 'Delete', rvWas: 'Was: ', rvYours: 'Yours: ', rvChanged: 'Someone changed this entry in the sheet meanwhile.',
       rvGone: 'This entry is no longer in the sheet.', rvNow: 'The sheet has now: ', tryAgain: 'Try again', discard: 'Discard', applyMine: 'Apply my change to it',
       keepSheets: 'Keep the sheet\'s', deleteAnyway: 'Delete it anyway', keepIt: 'Keep it',
-      needSignal: 'This needs internet.', working: 'Working…', signalOnly: 'Needs internet. Shown: the copy from {t}.',
+      queuedW: 'Waiting…', phxWaiting: 'Waiting to be saved to the sheet. The totals update once it is.',
+      tipsLastW: 'Last check: {t}', tipsLastBy: '{t} by {who}',
       pigDay: 'Day', pigPpl: 'No of people', pigCard: 'Card payments (gross)', pigStripe: 'Get from Stripe', pigTotal: 'Total sales', pigCardNet: 'Card payments',
       pigPplCard: 'People by card', pigCash: 'Cash payments', pigTips: 'Crew tips', pigToPhx: 'To PHX-Cash', pigOpen: 'Opening balance', pigClose: 'Closing balance',
       pigStripeList: 'Stripe payments', pigNoStripe: 'No Stripe payments in the sheet for this day.', pigPers: 'pers.', pigLog: 'Log it',
@@ -111,7 +113,8 @@
       rvNew: 'Nueva entrada', rvEdit: 'Edición', rvDelete: 'Eliminación', rvWas: 'Antes: ', rvYours: 'Tuyo: ', rvChanged: 'Alguien cambió esta entrada en la hoja mientras tanto.',
       rvGone: 'Esta entrada ya no está en la hoja.', rvNow: 'La hoja tiene ahora: ', tryAgain: 'Intentar otra vez', discard: 'Descartar', applyMine: 'Aplicar mi cambio',
       keepSheets: 'Dejar la de la hoja', deleteAnyway: 'Eliminar igualmente', keepIt: 'Dejarla',
-      needSignal: 'Esto necesita internet.', working: 'Trabajando…', signalOnly: 'Necesita internet. Se muestra la copia de {t}.',
+      queuedW: 'En espera…', phxWaiting: 'Esperando para guardarse en la hoja. Los totales se actualizan después.',
+      tipsLastW: 'Última revisión: {t}', tipsLastBy: '{t} por {who}',
       pigDay: 'Día', pigPpl: 'n.º pers.', pigCard: 'P. bruto de tarjeta', pigStripe: 'Traer de Stripe', pigTotal: 'Ventas totales', pigCardNet: 'P. de tarjeta',
       pigPplCard: 'n.º pers. tarjeta', pigCash: 'Pagos en efectivo', pigTips: 'Propinas tripulación', pigToPhx: 'A PHX-Cash', pigOpen: 'Saldo inicial', pigClose: 'Saldo final',
       pigStripeList: 'Pagos de Stripe', pigNoStripe: 'No hay pagos de Stripe en la hoja para este día.', pigPers: 'pers.', pigLog: 'Registrar',
@@ -178,13 +181,14 @@
 
   // ---------- books ----------
   var books = [], B = null;   // B: the book on screen
+  var LEDGER_OPS = ['add', 'edit', 'delete'];
   function bookById(id) { return books.filter(function (b) { return b.id === id; })[0]; }
   /** Books this account can open (not refused by their sheet), in config order. */
   function visible() { return books.filter(function (b) { return b.def.scriptUrl && !b.blocked; }); }
   function isPhx(b) { return !!(b && b.S.data && b.S.data.pig); }
 
   function makeBook(def) {
-    var b = { id: def.id, def: def, P: def.prefix, view: null, busy: '', pigDraft: null, cashDraft: null };
+    var b = { id: def.id, def: def, P: def.prefix, view: null, pigDraft: null, cashDraft: null };
     b.S = { data: load('data', null, def.prefix), state: 'idle', section: load('section', 'ledger', def.prefix) };
     b.blocked = load('blocked', '', def.prefix);   // the account this sheet refused ('' = none)
     b.sheet = GoogleSheet.connect({
@@ -199,7 +203,7 @@
     b.box = OfflineSync.create({
       sheet: b.sheet, prefix: def.prefix,
       canWrite: function () { return !b.S.data || b.S.data.canEdit !== false; },
-      take: function (res) { take(b, res); },
+      take: function (res, sent) { take(b, res); done(b, res, sent || []); },
       onAccess: function (code, res) {
         if (code === 'signin') { b.S.state = 'signin'; if (!b.blocked) b.sheet.signIn(); }
         else if (code === 'not_shared') refused(b, res.email || '');
@@ -238,9 +242,10 @@
     };
     if (res.pig || old.pig) d.pig = res.pig || old.pig;
     if (res.cash || old.cash) d.cash = res.cash || old.cash;
+    if (res.tipsLast !== undefined || old.tipsLast) d.tipsLast = res.tipsLast !== undefined ? res.tipsLast : old.tipsLast;
     b.S.data = d; b.S.state = 'idle';
-    if (res.pig && !b.busy) b.pigDraft = null;     // a refresh: what the sheet has wins over unsaved typing only
-    if (res.cash && !b.busy) b.cashDraft = null;   // once it was saved (see act)
+    if (b.pigDraft && !pigDirty(b)) b.pigDraft = null;     // typing that is now the same as the sheet: nothing left to save
+    if (b.cashDraft && !cashDirty(b)) b.cashDraft = null;
     store('data', d, b.P); changed(b);
   }
   function setBlocked(b, email) { b.blocked = email; store('blocked', email || null, b.P); }
@@ -282,6 +287,7 @@
     if (b.view) return b.view;
     var list = ((b.S.data && b.S.data.entries) || []).map(function (e) { return Object.assign({}, e); });
     b.box.ops().forEach(function (op) {
+      if (LEDGER_OPS.indexOf(op.action) < 0) return;   // a PHX change (Pig Lovers, Cash count, Crew tips)
       if (op.action === 'add') {
         var at = list.length && list[0].draft ? 1 : 0;   // under the unfinished row 2, if any
         list.splice(at, 0, Object.assign({ row: 'n' + op.id, balance: '', _add: op.id, _op: op }, op.entry));
@@ -413,8 +419,12 @@
     var draft = entries().filter(function (e) { return e.draft; })[0];
     if (draft) html += '<div class="banner warn"><span>' + esc(t('draft', { what: [draft.account, draft.notes].filter(Boolean).join(' · ') || t('noAccount') })) +
       '</span>' + (canEdit() ? '<button type="button" class="btn small" data-act="open" data-row="2">' + esc(t('open')) + '</button>' : '') + '</div>';
-    if (isPhx(B) && canEdit() && U.tab !== 'accounts') html += '<div class="tools"><button type="button" class="btn small" data-act="tips"' +
-      (B.busy || !online() ? ' disabled' : '') + '>' + esc(B.busy === 'tips' ? t('working') : t('tips')) + '</button></div>';
+    if (isPhx(B) && U.tab !== 'accounts') {
+      var tl = B.S.data.tipsLast, tq = queued(B, 'crewTips');
+      if (canEdit() || tl) html += '<div class="tools">' + (canEdit() ? '<button type="button" class="btn small" data-act="tips"' + (tq ? ' disabled' : '') + '>' +
+        esc(tq ? t('queuedW') : t('tips')) + '</button>' : '') +
+        (tl ? '<button type="button" class="linkish" data-act="tips-last">' + esc(t('tipsLastW', { t: fmtTime(tl.at) })) + '</button>' : '') + '</div>';
+    }
     html += U.tab === 'accounts' ? accountsHtml() : listHtml();
     return html;
   }
@@ -492,7 +502,7 @@
     var el = $('#syncBtn');
     if (!B) { el.hidden = true; return; }
     var txt = '', cls = 'pill', box = B.box, n = box.ops().length;
-    if (box.syncing || B.busy) { txt = n ? t('saving') : B.busy ? t('working') : t('updating'); cls += ' busy'; }
+    if (box.syncing) { txt = n ? t('saving') : t('updating'); cls += ' busy'; }
     else if (!B.S.data) txt = '';
     else if (n) { txt = (!online() ? t('offline') + ' · ' : box.lastError ? t('couldNotSave') + ' · ' : '') + t('waiting', { n: n }); cls += ' warn'; }
     else if (!online()) { txt = t('offline') + ' · ' + fmtTime(box.lastSync); cls += ' warn'; }
@@ -520,28 +530,63 @@
       ' · ' + esc(t('versionW')) + ' ' + VERSION + '</p></form>';
   }
 
+  // ---------- PHX: changes queued in the book's outbox (sent with the ledger's, in order) ----------
+  function queued(b, action) { return b.box.ops().filter(function (op) { return op.action === action; }).length; }
+  function lastQueued(b, action) {
+    var ops = b.box.ops();
+    for (var i = ops.length - 1; i >= 0; i--) if (ops[i].action === action) return ops[i];
+    return null;
+  }
+  /** Queues a PHX change. replace: an unsent change of the same kind at the end of the queue is replaced by it. */
+  function queue(b, op, replace) {
+    var ops = b.box.ops(), last = ops[ops.length - 1];
+    if (replace && last && last.action === op.action && !b.box.sending(last)) {
+      op.id = OfflineSync.uid(); op.ts = Date.now();
+      b.box.set(ops.slice(0, -1).concat([op]));
+    } else b.box.add(op);
+    changed(b); render();
+  }
+  /** A batch answer: tell what the PHX changes in it did (the refused ones go to the review list). */
+  function done(b, res, sent) {
+    var okIds = {};
+    (res.results || []).forEach(function (r) { if (r.ok) okIds[r.id] = 1; });
+    var made = sent.filter(function (op) { return okIds[op.id]; }).map(function (op) { return op.action; });
+    if (b !== B || !made.length) return;
+    if (made.indexOf('crewTips') >= 0 && b.S.data && b.S.data.tipsLast) { showTips(b.S.data.tipsLast); return; }
+    if (made.indexOf('pigLog') >= 0) toast(t('pigLoggedToast'));
+    else if (made.indexOf('pigStripe') >= 0) toast(t('pigStripeDone', { n: ((b.S.data.pig || {}).breakdown || []).length }));
+  }
+
   // ---------- PHX: Pig Lovers ----------
-  function pigNow() {   // the inputs as typed (not saved yet), else the sheet's
-    var p = B.S.data.pig || {};
+  /** The day's inputs as they will be once the queued saves are made (else the sheet's). */
+  function pigBase(b) {
+    var q = lastQueued(b, 'pigSave'), p = (b.S.data && b.S.data.pig) || {};
+    return q ? { date: q.date, ppl: q.ppl, cardGross: q.cardGross } : { date: p.date, ppl: p.ppl, cardGross: p.cardGross };
+  }
+  function pigNow() {   // the inputs as typed (not saved yet), else the base
+    var p = pigBase(B);
     return B.pigDraft || { date: p.date || today(), ppl: p.ppl, cardGross: p.cardGross };
   }
-  function pigDirty() {
-    var p = B.S.data.pig || {}, d = B.pigDraft;
+  function pigDirty(b) {
+    b = b || B;
+    var p = pigBase(b), d = b.pigDraft;
     return !!d && (d.date !== p.date || String(d.ppl) !== String(p.ppl) || String(d.cardGross) !== String(p.cardGross));
   }
+  function pigPending(b) { return queued(b, 'pigSave') + queued(b, 'pigStripe') + queued(b, 'pigLog'); }
   function kv(label, value, cls) { return '<div class="kv' + (cls ? ' ' + cls : '') + '"><span>' + esc(label) + '</span><strong>' + esc(value) + '</strong></div>'; }
   function pigHtml() {
-    var p = B.S.data.pig || {}, d = pigNow(), ed = canEdit(), busy = B.busy, off = !online();
-    var dis = function (x) { return (!ed || busy || off || x) ? ' disabled' : ''; };
+    var p = B.S.data.pig || {}, d = pigNow(), ed = canEdit();
+    var dis = function (x) { return (!ed || x) ? ' disabled' : ''; };
     var ro = ed ? '' : ' readonly';
-    var h = off ? '<div class="banner"><span>' + esc(t('signalOnly', { t: fmtTime(B.box.lastSync) })) + '</span></div>' : '';
+    var qs = queued(B, 'pigStripe'), ql = queued(B, 'pigLog');
+    var h = pigPending(B) ? '<div class="banner"><span>' + esc(t('phxWaiting')) + '</span></div>' : '';
     h += '<form class="card pig" id="pigForm" novalidate><h2>' + esc(t('pigDay')) + '</h2>' +
       '<div class="two"><label>' + esc(t('date')) + '<input name="date" type="date" value="' + esc(d.date) + '"' + ro + '></label>' +
       '<label>' + esc(t('pigPpl')) + '<input name="ppl" type="text" inputmode="numeric" autocomplete="off" value="' + esc(d.ppl) + '"' + ro + '></label></div>' +
       '<label>' + esc(t('pigCard')) + '<span class="with"><input name="cardGross" type="text" inputmode="decimal" autocomplete="off" value="' + esc(d.cardGross) + '"' + ro + '>' +
-      (ed ? '<button type="button" class="btn small" data-act="pig-stripe"' + dis() + '>' + esc(busy === 'stripe' ? t('working') : t('pigStripe')) + '</button>' : '') + '</span></label>' +
+      (ed ? '<button type="button" class="btn small" data-act="pig-stripe"' + dis(qs) + '>' + esc(qs ? t('queuedW') : t('pigStripe')) + '</button>' : '') + '</span></label>' +
       (ed ? '<div class="pigsave"><span class="unsaved"' + (pigDirty() ? '' : ' hidden') + '>' + esc(t('pigUnsaved')) + '</span>' +
-        '<button type="submit" class="btn primary" data-act="pig-save"' + dis(!pigDirty()) + '>' + esc(busy === 'save' ? t('working') : t('save')) + '</button></div>' : '') +
+        '<button type="submit" class="btn primary" data-act="pig-save"' + dis(!pigDirty()) + '>' + esc(t('save')) + '</button></div>' : '') +
       '</form>';
     h += '<div class="card kvs">' +
       kv(t('pigTotal'), money(p.totalSales)) + kv(t('pigCardNet'), money(p.cardActual)) + kv(t('pigPplCard'), p.pplByCard === '' || p.pplByCard == null ? '—' : p.pplByCard) +
@@ -552,7 +597,7 @@
       return '<li><span class="who">' + esc(x.customer || '—') + '</span><span class="n">' + esc(x.pers) + ' ' + esc(t('pigPers')) + '</span><strong>' + esc(money(x.amount)) + '</strong></li>';
     }).join('') + '</ul>' : '<p class="hint">' + esc(t('pigNoStripe')) + '</p>') + '</div>';
     h += '<div class="card"><p class="status' + (p.logged ? ' ok' : '') + '">' + esc(p.logged ? t('pigLogged') : t('pigNotLogged')) + '</p>' +
-      (ed ? '<button type="button" class="btn primary wide" data-act="pig-log"' + dis() + '>' + esc(busy === 'log' ? t('working') : t('pigLog')) + '</button>' : '') + '</div>';
+      (ed ? '<button type="button" class="btn primary wide" data-act="pig-log"' + dis(ql) + '>' + esc(ql ? t('queuedW') : t('pigLog')) + '</button>' : '') + '</div>';
     var msgs = (p.messages || []).filter(Boolean);
     if (msgs.length) h += '<div class="card"><h2>' + esc(t('pigMsgs')) + '</h2>' + msgs.map(function (m, i) {
       return '<pre class="wa">' + esc(m) + '</pre><div class="two"><button type="button" class="btn small" data-act="copy" data-i="' + i + '">' + esc(t('copy')) + '</button>' +
@@ -570,29 +615,35 @@
     if (d.cardGross !== '' && (typeof d.cardGross !== 'number' || d.cardGross < 0)) return t('errAmount');
     return '';
   }
-  /** Saves the typed inputs first (when changed). Resolves true once the sheet has them. */
+  /** Queues the typed inputs first (when changed). Returns false if they can't be saved. */
   function pigSaveFirst() {
-    if (!pigDirty()) return Promise.resolve(true);
-    var d = B.pigDraft, p = B.S.data.pig || {}, err = pigCheck(d);
-    if (err) { toast(err); return Promise.resolve(false); }
-    if (d.date !== p.date && p.date && !window.confirm(t('pigConfirmNew', { d: fmtDay(d.date), old: fmtDay(p.date) }))) return Promise.resolve(false);
-    var b = B;
-    return act(b, 'save', { action: 'pigSave', date: d.date, ppl: d.ppl, cardGross: d.cardGross }).then(function (res) {
-      if (res) b.pigDraft = null;
-      return !!res;
-    });
+    if (!pigDirty()) return true;
+    var b = B, d = b.pigDraft, p = pigBase(b), err = pigCheck(d);
+    if (err) { toast(err); return false; }
+    if (d.date !== p.date && p.date && !window.confirm(t('pigConfirmNew', { d: fmtDay(d.date), old: fmtDay(p.date) }))) return false;
+    b.pigDraft = null;
+    queue(b, { action: 'pigSave', date: d.date, ppl: d.ppl, cardGross: d.cardGross, from: p.date || '' }, true);
+    return true;
   }
 
   // ---------- PHX: Cash count ----------
-  function cashNow() { var c = B.S.data.cash || { rows: [] }; return B.cashDraft || c.rows.map(function (r) { return r.slice(); }); }
+  function cashBase(b) {
+    var q = lastQueued(b, 'cashSave'), c = (b.S.data && b.S.data.cash) || { rows: [] };
+    return (q ? q.counts : c.rows).map(function (r) { return r.slice(); });
+  }
+  function cashNow() { return B.cashDraft || cashBase(B); }
+  function cashDirty(b) {
+    var norm = function (rows) { return JSON.stringify(rows.map(function (r) { return r.map(function (n) { return num(n) || ''; }); })); };
+    return !!b.cashDraft && norm(b.cashDraft) !== norm(cashBase(b));
+  }
   function cashTotals(rows, denoms) {
     var totals = rows.map(function (r) { return r.reduce(function (s, n, j) { return s + num(n) * num(denoms[j]); }, 0); });
     return { rows: totals, all: totals.reduce(function (s, x) { return s + x; }, 0) };
   }
   function cashHtml() {
-    var c = B.S.data.cash || { denoms: [], rows: [] }, rows = cashNow(), ed = canEdit(), busy = B.busy, off = !online();
+    var c = B.S.data.cash || { denoms: [], rows: [] }, rows = cashNow(), ed = canEdit();
     var tot = cashTotals(rows, c.denoms);
-    var h = off ? '<div class="banner"><span>' + esc(t('signalOnly', { t: fmtTime(B.box.lastSync) })) + '</span></div>' : '';
+    var h = queued(B, 'cashSave') ? '<div class="banner"><span>' + esc(t('phxWaiting')) + '</span></div>' : '';
     h += '<div class="card cash"><div class="kv em big"><span>' + esc(t('cashTotal')) + '</span><strong id="cashAll">' + esc(money(tot.all)) + '</strong></div>' +
       '<div class="cgrid" style="--n:' + c.denoms.length + '"><span></span>' + c.denoms.map(function (d) { return '<span class="dh">' + esc(money(d)) + '</span>'; }).join('') + '<span></span>' +
       rows.map(function (r, i) {
@@ -600,44 +651,34 @@
           return '<input type="text" inputmode="numeric" autocomplete="off" aria-label="' + esc(t('cashRow', { n: i + 1 }) + ' ' + money(d)) + '" data-ci="' + i + ':' + j + '" value="' + esc(r[j]) + '"' + (ed ? '' : ' readonly') + '>';
         }).join('') + '<span class="rt" data-rt="' + i + '">' + esc(tot.rows[i] ? money(tot.rows[i]) : '') + '</span>';
       }).join('') + '</div>' +
-      (ed ? '<div class="two"><button type="button" class="btn" data-act="cash-clear"' + (busy || off ? ' disabled' : '') + '>' + esc(t('cashClear')) + '</button>' +
-        '<button type="button" class="btn primary" data-act="cash-save"' + (busy || off || !B.cashDraft ? ' disabled' : '') + '>' + esc(busy === 'cash' ? t('working') : t('save')) + '</button></div>' : '') +
+      (ed ? '<div class="two"><button type="button" class="btn" data-act="cash-clear">' + esc(t('cashClear')) + '</button>' +
+        '<button type="button" class="btn primary" data-act="cash-save"' + (cashDirty(B) ? '' : ' disabled') + '>' + esc(t('save')) + '</button></div>' : '') +
       '</div>';
     return h;
   }
   function cashSave(rows) {
     var b = B;
-    return act(b, 'cash', { action: 'cashSave', counts: rows }).then(function (res) { if (res) { b.cashDraft = null; render(); toast(t('cashSaved')); } });
+    b.cashDraft = null;
+    queue(b, { action: 'cashSave', counts: rows }, true);
+    savedToast(t('cashSaved'));
   }
 
-  // ---------- PHX: actions that need signal (sent straight to the sheet, not through the outbox) ----------
-  function act(b, key, body) {
-    if (!online()) { toast(t('needSignal')); return Promise.resolve(null); }
-    if (b.busy) return Promise.resolve(null);
-    b.busy = key; render();
-    return b.sheet.write(body).then(function (res) {
-      if (res && res.ok) { take(b, res); return res; }
-      if (res && res.code === 'signin') { b.S.state = 'signin'; b.sheet.signIn(); }
-      else if (res && res.code === 'not_shared') refused(b, res.email);
-      else if (res && res.code === 'not_editor') { if (b.S.data) b.S.data.canEdit = false; toast(t('noView')); }
-      else toast((res && res.error) || 'Error');
-      return null;
-    }, function (err) { toast(t('couldNotReach', { e: String(err && err.message || err) })); return null; })
-      .then(function (res) { b.busy = ''; render(); return res; });
-  }
-
+  // ---------- PHX: Crew tips ----------
   function crewTips() {
-    act(B, 'tips', { action: 'crewTips' }).then(function (res) {
-      if (!res) return;
-      var tips = res.tips || [], n = tips.filter(function (x) { return Math.abs(x.diff) >= 0.01; }).length;
-      var info = $('#info');
-      info.innerHTML = '<form method="dialog" class="sheet"><h2>' + esc(t('tipsTitle')) + '</h2><table class="tips"><tr><th></th><th>' + esc(t('tipsStripe')) + '</th><th>' +
-        esc(t('tipsSheet')) + '</th><th>' + esc(t('tipsAdded')) + '</th></tr>' + tips.map(function (x) {
-          return '<tr><td>' + esc(fmtDay(x.date)) + '</td><td>' + esc(money(x.stripe)) + '</td><td>' + esc(money(x.sheet)) + '</td><td>' + (Math.abs(x.diff) >= 0.01 ? esc(money(x.diff, true)) : '—') + '</td></tr>';
-        }).join('') + '</table><p class="hint">' + esc(n ? t('tipsSome', { n: n }) : t('tipsNone')) + '</p>' +
-        '<div class="actions"><button type="button" class="btn primary" data-act="info-close">' + esc(t('close')) + '</button></div></form>';
-      info.showModal();
-    });
+    if (queued(B, 'crewTips')) return;
+    queue(B, { action: 'crewTips' });
+    if (!online()) savedToast(t('saved'));
+  }
+  function showTips(last) {
+    var tips = last.tips || [], n = tips.filter(function (x) { return Math.abs(x.diff) >= 0.01; }).length;
+    var info = $('#info');
+    info.innerHTML = '<form method="dialog" class="sheet"><h2>' + esc(t('tipsTitle')) + '</h2><p class="hint">' +
+      esc(t('tipsLastBy', { t: fmtTime(last.at), who: last.by || '—' })) + '</p><table class="tips"><tr><th></th><th>' + esc(t('tipsStripe')) + '</th><th>' +
+      esc(t('tipsSheet')) + '</th><th>' + esc(t('tipsAdded')) + '</th></tr>' + tips.map(function (x) {
+        return '<tr><td>' + esc(fmtDay(x.date)) + '</td><td>' + esc(money(x.stripe)) + '</td><td>' + esc(money(x.sheet)) + '</td><td>' + (Math.abs(x.diff) >= 0.01 ? esc(money(x.diff, true)) : '—') + '</td></tr>';
+      }).join('') + '</table><p class="hint">' + esc(n ? t('tipsSome', { n: n }) : t('tipsNone')) + '</p>' +
+      '<div class="actions"><button type="button" class="btn primary" data-act="info-close">' + esc(t('close')) + '</button></div></form>';
+    if (!info.open) info.showModal();
   }
 
   // ---------- Google sign-in (one for every book) ----------
@@ -793,11 +834,20 @@
     if (num(out.out) && num(out['in'])) { if (num(mine.out)) out['in'] = ''; else out.out = ''; }   // never both
     return out;
   }
+  function phxWhat(op) {
+    return { pigSave: t('sections_pig'), pigStripe: t('pigStripe'), pigLog: t('pigLog'), cashSave: t('sections_cash'), crewTips: t('tips') }[op.action] || op.action;
+  }
+  function phxMine(op) {
+    if (op.action === 'pigSave') return fmtDay(op.date) + ' · ' + t('pigPpl') + ': ' + (op.ppl === '' ? '—' : op.ppl) + ' · ' + t('pigCard') + ': ' + (op.cardGross === '' ? '—' : money(op.cardGross));
+    if (op.action === 'cashSave') return t('cashTotal') + ': ' + money(cashTotals(op.counts || [], ((B && B.S.data && B.S.data.cash) || {}).denoms || []).all);
+    return op.date ? fmtDay(op.date) : '';
+  }
   function reviewDialog(b) {
     return OfflineSync.reviewDialog(b.box, {
       title: function () { return t('rvTitle'); }, close: function () { return t('close'); }, hint: function () { return t('rvHint'); },
       describe: function (r) {
         var op = r.op;
+        if (LEDGER_OPS.indexOf(op.action) < 0) return { what: phxWhat(op), mine: phxMine(op), reason: r.error };
         return {
           what: op.action === 'add' ? t('rvNew') : op.action === 'edit' ? t('rvEdit') : t('rvDelete'),
           mine: op.action === 'add' ? summary(op.entry) : op.action === 'edit' ? t('rvWas') + summary(op.was) + '\n' + t('rvYours') + summary(op.entry) : summary(op.was),
@@ -807,6 +857,10 @@
       },
       choices: function (r) {
         var op = r.op, now = r.now;
+        if (LEDGER_OPS.indexOf(op.action) < 0) {
+          var again = Object.assign({}, op); delete again.id; delete again.ts;
+          return r.code === 'changed' ? [{ label: t('discard'), primary: true }] : [{ label: t('tryAgain'), primary: true, op: again }, { label: t('discard') }];
+        }
         if (op.action === 'add') return [{ label: t('tryAgain'), primary: true, op: { action: 'add', entry: op.entry } }, { label: t('discard') }];
         if (!now) return [{ label: t('discard'), primary: true }];
         if (op.action === 'edit') return [
@@ -850,18 +904,15 @@
     else if (what === 'close') $('#acct').close();
     else if (what === 'info-close') $('#info').close();
     else if (what === 'tips') crewTips();
+    else if (what === 'tips-last') { if (B.S.data && B.S.data.tipsLast) showTips(B.S.data.tipsLast); }
     else if (what === 'pig-stripe') {
-      pigSaveFirst().then(function (ok) {
-        if (ok) act(B, 'stripe', { action: 'pigStripe' }).then(function (res) { if (res) toast(t('pigStripeDone', { n: res.stripeCount || 0 })); });
-      });
+      if (pigSaveFirst()) { queue(B, { action: 'pigStripe', date: pigNow().date }); if (!online()) savedToast(t('saved')); }
     }
     else if (what === 'pig-log') {
       var d = pigNow();
       if (d.ppl === '' || d.ppl == null) { toast(t('pigNeedPpl')); return; }
       if (!window.confirm(t('pigConfirmLog', { d: fmtDay(d.date) }))) return;
-      pigSaveFirst().then(function (ok) {
-        if (ok) act(B, 'log', { action: 'pigLog' }).then(function (res) { if (res) toast(t('pigLoggedToast')); });
-      });
+      if (pigSaveFirst()) { queue(B, { action: 'pigLog', date: pigNow().date }); if (!online()) savedToast(t('saved')); }
     }
     else if (what === 'copy') {
       var m = ((B.S.data.pig || {}).messages || []).filter(Boolean)[Number(a.dataset.i)] || '';
@@ -876,7 +927,7 @@
   document.addEventListener('submit', function (ev) {
     if (ev.target.id !== 'pigForm') return;
     ev.preventDefault();
-    pigSaveFirst().then(function (ok) { if (ok) toast(t('pigSaved')); });
+    if (pigSaveFirst()) savedToast(t('saved'));
   });
   document.addEventListener('input', function (ev) {
     var el = ev.target;
@@ -884,7 +935,7 @@
       B.pigDraft = pigRead(el.form);
       var dirty = pigDirty(), u = $('#pigForm .unsaved'), s = $('#pigForm [data-act=pig-save]');
       if (u) u.hidden = !dirty;
-      if (s) s.disabled = !dirty || !!B.busy || !online();
+      if (s) s.disabled = !dirty;
       return;
     }
     if (el.dataset && el.dataset.ci && B && B.S.data && B.S.data.cash) {
@@ -894,10 +945,11 @@
       if (v !== el.value) el.value = v;
       rows[i][j] = v === '' ? '' : Number(v);
       B.cashDraft = rows;
+      if (!cashDirty(B)) B.cashDraft = null;
       var tot = cashTotals(rows, c.denoms);
       $('#cashAll').textContent = money(tot.all);
       var rt = $('[data-rt="' + i + '"]'); if (rt) rt.textContent = tot.rows[i] ? money(tot.rows[i]) : '';
-      var sv = $('[data-act=cash-save]'); if (sv) sv.disabled = !!B.busy || !online();
+      var sv = $('[data-act=cash-save]'); if (sv) sv.disabled = !B.cashDraft;
     }
   });
   document.addEventListener('keydown', function (ev) {

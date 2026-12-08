@@ -12,7 +12,8 @@
 //     configJs: __dirname + '/../config.js',         // the app's config.js (clientId, scriptUrl)
 //     deployJson: __dirname + '/deploy.json',        // where the script ID is saved
 //     home: '~/.st-maintenance-deploy',              // sign-in for deploying (outside the repo)
-//     setupFunction: 'maSetup'                       // named in the hint when new permissions are needed
+//     setupFunction: 'maSetup',                      // named in the hint when new permissions are needed
+//     scriptUrl: '...'                               // optional: the web app URL, when config.js lists several
 //   });
 //
 // Commands (the same for every project):
@@ -46,7 +47,7 @@ function writeJson(f, v, mode) { fs.mkdirSync(path.dirname(f), { recursive: true
 function appConfig() {
   const js = fs.readFileSync(O.configJs, 'utf8');
   const clientId = (js.match(/clientId:\s*'([^']+)'/) || [])[1];
-  const scriptUrl = (js.match(/scriptUrl:\s*'([^']+)'/) || [])[1];
+  const scriptUrl = O.scriptUrl || (js.match(/scriptUrl:\s*'([^']+)'/) || [])[1];   // O.scriptUrl: a config.js with several
   if (!clientId || clientId.indexOf('.apps.googleusercontent.com') < 0) die('config.js has no clientId. Fill it in first (see the app SETUP.md).');
   const dep = scriptUrl && (scriptUrl.match(/\/macros\/s\/([^/]+)\/exec/) || [])[1];
   if (!dep) die('config.js has no scriptUrl ending in /exec. Do the first deployment by hand (see the app SETUP.md).');

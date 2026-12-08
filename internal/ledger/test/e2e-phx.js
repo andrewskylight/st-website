@@ -17,7 +17,7 @@ let pass = 0; const ok = n => { pass++; console.log('ok  ' + n); };
   const page = await ctx.newPage();
   page.on('pageerror', e => { console.error('PAGE ERROR', e); process.exitCode = 1; });
   page.on('dialog', d => d.accept());
-  const idle = () => page.waitForFunction(() => !window.__lg.book.busy && !window.__lg.box.syncing, null, { timeout: 15000 });
+  const idle = () => page.waitForFunction(() => !window.__lg.box.ops().length && !window.__lg.box.syncing, null, { timeout: 15000 });
   await page.goto(APP);
 
   // one sign-in, both books: Andrew first, then PHX
@@ -81,6 +81,31 @@ let pass = 0; const ok = n => { pass++; console.log('ok  ' + n); };
   assert.strictEqual(s.tabs['Cash Calcs'][4][6], 2); assert.strictEqual(s.tabs['Cash Calcs'][0][7], 1862);
   await page.screenshot({ path: path.join(shots, 'phx-4-cash.png') });
   ok('Cash count: counts saved, total from the sheet');
+
+  // no signal: Cash count, Pig Lovers and Log it are saved on the phone, then made in the sheet in order
+  await ctx.setOffline(true);
+  await page.fill('[data-ci="3:5"]', '3');
+  await page.click('[data-act=cash-save]');
+  await page.waitForSelector('.banner:has-text("Waiting to be saved")');
+  assert.strictEqual(await page.textContent('#cashAll'), '$1,962');
+  await page.click('[data-section=pig]');
+  await page.fill('#pigForm [name=ppl]', '5');
+  await page.click('#pigForm [data-act=pig-save]');
+  await page.click('[data-act=pig-log]');
+  assert.strictEqual(await page.textContent('[data-act=pig-log]'), 'Waiting…');
+  assert.strictEqual(await page.inputValue('#pigForm [name=ppl]'), '5', 'the saved value stays on screen');
+  assert.strictEqual(await page.evaluate(() => window.__lg.box.ops().map(o => o.action).join()), 'cashSave,pigSave,pigLog');
+  await page.screenshot({ path: path.join(shots, 'phx-4b-offline.png'), fullPage: true });
+  await page.waitForTimeout(2500);
+  s = await ctl();
+  assert.strictEqual(s.tabs['Cash Calcs'][4][6], 2, 'nothing reached the sheet without signal');
+  await ctx.setOffline(false);
+  await idle();
+  s = await ctl();
+  assert.strictEqual(s.tabs['Cash Calcs'][4][6], 3); assert.strictEqual(s.tabs['PigL-Calcs'][1][2], 5);
+  await page.waitForFunction(() => /No of Ppl: 5/.test((document.querySelector('pre.wa') || {}).textContent || ''));
+  assert.strictEqual(await page.locator('.banner:has-text("Waiting to be saved")').count(), 0);
+  ok('no signal: PHX changes wait on the phone and reach the sheet once it is back');
 
   // Spanish menus; entries stay as written
   await page.click('#acctBtn');
