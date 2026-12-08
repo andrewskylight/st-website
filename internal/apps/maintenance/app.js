@@ -7,7 +7,7 @@
 (function () {
   'use strict';
 
-  var VERSION = '1.10.0';
+  var VERSION = '1.11.0';
   var CFG = window.MA_CONFIG || {};
 
   // ---------- text ----------
@@ -34,7 +34,7 @@
       save: 'Save', cancel: 'Cancel', itemAdded: 'Added', itemSaved: 'Saved',
       needEng: 'Write a description in English or Spanish.', itemGoneForm: 'This item is no longer in the list. Close this and open it again.',
       complete: 'Completed or progress', doneBtn: 'Completed', doneTitle: 'Mark as completed', doneOn: 'Completed on',
-      doneHint: 'Today, unless you pick another day.', doneBad: 'Pick today or an earlier day.', itemDone: 'Completed · moved to the Log',
+      doneHint: 'Today, unless you pick another day.', doneBy: 'Done by', doneByHint: 'Who did the work. Starts as the people on the item; change it if someone else did it.', doneBad: 'Pick today or an earlier day.', itemDone: 'Completed · moved to the Log',
       optDone: 'Completed', optProgress: 'Progress made', progressTitle: 'Log progress', progressOn: 'Worked on',
       progressNote: 'What was done (optional)', progressBtn: 'Log progress', progressHint: 'The item stays in its list. An entry goes into the Log.',
       itemProgress: 'Progress added to the Log',
@@ -73,7 +73,7 @@
       save: 'Guardar', cancel: 'Cancelar', itemAdded: 'Agregado', itemSaved: 'Guardado',
       needEng: 'Escriba una descripción en inglés o en español.', itemGoneForm: 'Este artículo ya no está en la lista. Cierre esto y ábralo de nuevo.',
       complete: 'Completado o avance', doneBtn: 'Completado', doneTitle: 'Marcar como completado', doneOn: 'Completado el',
-      doneHint: 'Hoy, salvo que elija otro día.', doneBad: 'Elija hoy o un día anterior.', itemDone: 'Completado · pasado al registro',
+      doneHint: 'Hoy, salvo que elija otro día.', doneBy: 'Hecho por', doneByHint: 'Quién hizo el trabajo. Empieza con las personas del artículo; cámbielo si lo hizo otra persona.', doneBad: 'Elija hoy o un día anterior.', itemDone: 'Completado · pasado al registro',
       optDone: 'Completado', optProgress: 'Hubo avance', progressTitle: 'Registrar avance', progressOn: 'Trabajado el',
       progressNote: 'Qué se hizo (opcional)', progressBtn: 'Registrar avance', progressHint: 'El artículo sigue en su lista. Se agrega una entrada al registro.',
       itemProgress: 'Avance agregado al registro',
@@ -238,6 +238,7 @@
   function logEntry(it, op) {
     var e = clone(it); delete e._op; delete e._add; delete e.row;
     e.done = op.date; e._op = op;
+    if (typeof op.people === 'string') e.people = op.people;   // who did it, when not the item's people
     if (op.action === 'progress') ['eng', 'spa'].forEach(function (f) { if (e[f]) e[f] = (op.note ? op.note + ' ' : '') + '#' + e[f]; });
     return e;
   }
@@ -665,11 +666,14 @@
       '<label><input type="radio" name="kind" value="progress"> ' + esc(t('optProgress')) + '</label></div>' +
       '<label><span class="dayl"></span><input type="date" name="date" value="' + today + '" max="' + today + '" required></label>' +
       '<p class="hint">' + esc(t('doneHint')) + '</p>' +
+      field('people', t('doneBy'), x.it.people || '', 1) +
+      '<p class="hint">' + esc(t('doneByHint')) + '</p>' +
       '<label class="pnote" hidden>' + esc(t('progressNote')) + '<textarea name="note" rows="2" maxlength="500"></textarea></label>' +
       '<p class="hint phint" hidden>' + esc(t('progressHint')) + '</p>' +
       '<p class="err" hidden></p>' +
       '<div class="two"><button type="button" class="btn" data-act="edit-cancel">' + esc(t('cancel')) + '</button>' +
-      '<button type="submit" class="btn primary"></button></div></form>';
+      '<button type="submit" class="btn primary"></button></div>' +
+      '<datalist id="dl-people">' + suggestions('people').map(function (v) { return '<option value="' + esc(v) + '">'; }).join('') + '</datalist></form>';
     doneKind();
     dlg.showModal();
     dlg.querySelector('[type=submit]').focus();   // one tap for today; the date box is there to pick another day
@@ -703,7 +707,10 @@
       if (!okDay(date)) { formError(t('doneBad')); f.date.focus(); return; }
       var x = byUid(E.uid); if (!x) { formError(t('itemGoneForm')); return; }
       var prog = f.kind.value === 'progress';
-      queueItemOp(x.it, prog ? { action: 'progress', date: date, note: f.note.value.trim() } : { action: 'complete', date: date });
+      var dop = prog ? { action: 'progress', date: date, note: f.note.value.trim() } : { action: 'complete', date: date };
+      var by = f.people.value.trim().replace(/\s+/g, ' ');
+      if (by !== (x.it.people || '')) dop.people = by;   // someone other than the item's people did it (empty: nobody named)
+      queueItemOp(x.it, dop);
       closeEditor(); savedToast(prog ? 'itemProgress' : 'itemDone'); render();
       return;
     }
@@ -764,8 +771,8 @@
     title: function () { return t('rvTitle'); }, hint: function () { return t('rvHint'); }, close: function () { return t('close'); },
     describe: function (r) {
       var op = r.op, a = op.action;
-      var what = a === 'add' ? t('rvAdd') : a === 'edit' ? t('rvEdit') : a === 'delete' ? t('rvDelete') : a === 'logEdit' ? t('rvLogEdit') : a === 'complete' ? t('rvDone') + ' ' + op.date :
-        a === 'progress' ? t('rvProgress') + ' ' + op.date + (op.note ? ' · ' + op.note : '') : t('rvReorder') + ' ' + sectionName(op.title);
+      var what = a === 'add' ? t('rvAdd') : a === 'edit' ? t('rvEdit') : a === 'delete' ? t('rvDelete') : a === 'logEdit' ? t('rvLogEdit') : a === 'complete' ? t('rvDone') + ' ' + op.date + (typeof op.people === 'string' ? ' · 👤 ' + op.people : '') :
+        a === 'progress' ? t('rvProgress') + ' ' + op.date + (op.note ? ' · ' + op.note : '') + (typeof op.people === 'string' ? ' · 👤 ' + op.people : '') : t('rvReorder') + ' ' + sectionName(op.title);
       var mine = a === 'add' ? itemText(op.item) : a === 'edit' || a === 'logEdit' ? t('rvWas') + ' ' + itemText(op.was) + '\n' + t('rvYours') + ' ' + itemText(op.item)
         : a === 'reorder' ? '' : itemText(op.was);
       var reason = r.code !== 'changed' ? r.error : a === 'reorder' || a === 'add' ? t('rvSecChanged') : r.now ? t('rvChanged') : t('rvGone');
@@ -784,7 +791,7 @@
       var again = { action: op.action, row: now.row, was: itemOf(now) };
       if (op.action === 'delete') return [{ label: t('rvAnyway'), primary: true, op: again }, { label: t('rvKeep') }];
       if (op.action === 'edit') again.item = mergeInto(now, op.was, op.item);
-      else { again.date = op.date; if (op.action === 'progress') again.note = op.note; }
+      else { again.date = op.date; if (op.action === 'progress') again.note = op.note; if (typeof op.people === 'string') again.people = op.people; }
       return [{ label: t(op.action === 'edit' ? 'rvApply' : 'rvAnyway'), primary: true, op: again }, { label: t('rvKeep') }];
     },
     onChange: function () { review.count = box.review().length; changed(); render(); }

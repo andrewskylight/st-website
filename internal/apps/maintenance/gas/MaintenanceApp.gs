@@ -58,6 +58,8 @@ var MA_COLUMNS = {
  *   { action: 'progress', row, was, date: 'yyyy-mm-dd', note }
  *       progress without finishing: like 'complete', but the item stays in Current and the Log entry's
  *       descriptions are "note #item" (Desc-ENG and, if the item has one, Desc-SPA).
+ *   complete and progress may also carry people: 'who did it', written to the Log entry's People instead of
+ *       the item's (the item itself keeps its people). Left out, the Log entry gets the item's people.
  * Each write answers with the new `current` too.
  *
  * The app saves changes on the phone first and sends them in a batch (the shared SheetAccess 'batch' action,
@@ -367,6 +369,8 @@ var MA_LOG_INSERTS = 0;
 function maToLog_(req, keep) {
   var was = maCleanItem_(req.was), done = maDoneDate_(req.date);
   var note = saClean_(req.note).replace(/\s+/g, ' ').slice(0, 500);
+  // who did the work, when not the item's people (the app sends it only then; '' = nobody named)
+  var by = typeof req.people === 'string' ? saClean_(req.people).replace(/\s+/g, ' ').slice(0, 200) : null;
   var lock = LockService.getScriptLock();
   lock.waitLock(20000);
   try {
@@ -382,7 +386,7 @@ function maToLog_(req, keep) {
     MA_LOG_INSERTS++;
     Object.keys(MA_COLUMNS).forEach(function (f) {
       if (logCols[f] === undefined) return;
-      var v = f === 'done' ? done : cols[f] === undefined ? '' : saClean_(src[cols[f]]);
+      var v = f === 'done' ? done : f === 'people' && by !== null ? by : cols[f] === undefined ? '' : saClean_(src[cols[f]]);
       if (keep && (f === 'eng' || f === 'spa') && v) v = maProgressText_(v, note);   // a language the item lacks stays empty
       if (v !== '') logSh.getRange(2, logCols[f] + 1).setValue(v);
     });

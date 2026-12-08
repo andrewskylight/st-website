@@ -68,6 +68,15 @@ ok(L2[1][H.indexOf('Date-Comp')] === '12/06/26', 'progress Date-Comp is the chos
 ok(!pIt.spa || L2[1][H.indexOf('Desc-SPA')] === 'new seal fitted #' + pIt.spa, 'Log Desc-SPA is note #item');
 let p2 = post({ idToken: dave, action: 'progress', row: pIt.row, was: pIt, date: '2026-12-07' });
 ok(p2.ok && gas.sheets.Log.grid[1][H.indexOf('Desc-ENG')] === '#' + pIt.eng, 'progress with no note');
+// who did it: the Log entry gets those people, the item keeps its own
+ok((gas.sheets.Log.grid[1][H.indexOf('People')] || '') === (pIt.people || ''), 'progress without people: Log People is the item\'s');
+let pp = post({ idToken: dave, action: 'progress', row: pIt.row, was: pIt, date: '2026-12-07', note: 'done', people: '  Juan \n y Pedro ' });
+ok(pp.ok && gas.sheets.Log.grid[1][H.indexOf('People')] === 'Juan y Pedro', 'progress people go to Log People: ' + gas.sheets.Log.grid[1][H.indexOf('People')]);
+ok(pp.current.some(s => s.items.some(x => x.eng === pIt.eng && (x.people || '') === (pIt.people || ''))), 'item keeps its own people');
+let pe = post({ idToken: dave, action: 'progress', row: pIt.row, was: pIt, date: '2026-12-07', people: '' });
+ok(pe.ok && (gas.sheets.Log.grid[1][H.indexOf('People')] || '') === '', 'progress with people emptied: Log People empty');
+let pbatch = post({ idToken: dave, action: 'batch', ops: [{ id: 'b1', action: 'progress', row: pIt.row, was: pIt, date: '2026-12-07', people: 'Batch Person' }] });
+ok(pbatch.ok && gas.sheets.Log.grid[1][H.indexOf('People')] === 'Batch Person', 'progress people in a batch, as the phone sends it: ' + JSON.stringify(pbatch.results || pbatch.error));
 // then completing it still works (progress did not change the item)
 let p3 = post({ idToken: dave, action: 'complete', row: pIt.row, was: pIt, date: '2026-12-07' });
 ok(p3.ok && !p3.current.some(s => s.items.some(x => x.eng === pIt.eng)), 'complete after progress');

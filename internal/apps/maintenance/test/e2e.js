@@ -461,6 +461,27 @@ async function newPhone(browser, tokens) {
   ok((await lcol(6))[li] === '11/20/26' && (await lcol(7))[li] === 'Hector', 'the Log row has the new Date-Comp and People');
   await o.screenshot({ path: path.join(shots, '11-log-edited.png') });
 
+  // 16. Progress made: "Done by" starts as the item's people and can be changed; the Log entry gets who did it
+  await o.click('[data-tab=current]');
+  const withPpl = o.locator('.item').filter({ has: o.locator('.ppl') }).first();
+  const pDesc = (await withPpl.locator('.desc').textContent()).trim(), pPpl = (await withPpl.locator('.ppl').textContent()).replace('👤', '').trim();
+  await withPpl.locator('[data-act=done]').click();
+  await o.click('#edit .seg label:nth-child(2)');
+  ok(await o.inputValue('#edit [name=people]') === pPpl, 'Done by starts as the item\'s people: ' + pPpl);
+  await o.fill('#edit [name=people]', 'Reidel');
+  await o.fill('#edit [name=note]', 'Checked wiring');
+  await o.screenshot({ path: path.join(shots, '12-progress-done-by.png') });
+  await o.click('#edit [type=submit]');
+  await o.click('[data-tab=log]');
+  const pEntry = o.locator('#log .item').filter({ has: o.locator('.desc', { hasText: 'Checked wiring #' + pDesc }) });
+  ok(await pEntry.count() === 1 && (await pEntry.locator('.ppl').textContent()).includes('Reidel'), 'the new Log entry shows who did it at once');
+  await o.evaluate(() => window.__ma.refresh(true)); await settled(o);
+  const pe = await logEng(), pi = pe.indexOf('Checked wiring #' + pDesc);
+  ok(pi >= 0 && (await lcol(7))[pi] === 'Reidel', 'the Log row\'s People is who did it: ' + (await lcol(7))[pi]);
+  await o.click('[data-tab=current]');
+  ok((await o.locator('.item').filter({ has: o.locator('.desc', { hasText: pDesc }) }).first().locator('.ppl').textContent()).includes(pPpl),
+    'the item itself keeps its own people');
+
   await browser.close();
   console.log(fails ? fails + ' FAILED' : 'ALL PASSED');
   process.exit(fails ? 1 : 0);
