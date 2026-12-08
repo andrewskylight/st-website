@@ -31,7 +31,7 @@ So: **who can use the app = who the sheet is shared with.** No keys, no user lis
 | `deploy.js` | your computer | wrap it in a 15-line `gas/deploy.js` |
 | `config.js` | the app | `{ clientId, scriptUrl }`, neither is secret |
 
-Copy `internal/supervalue/` or `internal/maintenance/` as the starting layout: `index.html`, `app.js`,
+Copy `internal/apps/supervalue/` or `internal/apps/maintenance/` as the starting layout: `index.html`, `app.js`,
 `config.js`, `sw.js`, `gas/<App>.gs`, `gas/deploy.js`, `gas/deploy.json`, `test/`.
 
 ## Setup for a new app
@@ -40,13 +40,13 @@ Copy `internal/supervalue/` or `internal/maintenance/` as the starting layout: `
 
 - Reuse the existing **Web application** client from the Maintenance Google Cloud project:
   `557448753199-cip0uvqhm1l94md1tj666tv7llnp0lga.apps.googleusercontent.com`
-  (the same value is in `internal/maintenance/config.js` and `internal/supervalue/config.js`).
+  (the same value is in `internal/apps/maintenance/config.js` and `internal/apps/supervalue/config.js`).
 - In Google Cloud → APIs & Services → Credentials → that client → **Authorized JavaScript origins**, add
   the new app's origin (scheme + host only, e.g. `https://andrewskylight.github.io`). Already there:
   `https://sailtomorrow.com`. Skipping this gives a sign-in popup error (`origin_mismatch` / "not allowed").
 - The consent screen is published and asks only for name and email, so no Google review is needed.
 - A new client ID is only needed if the app must be separate (different branding). Then repeat
-  `internal/maintenance/SETUP.md` step 1 and use the new ID in `config.js`.
+  `internal/apps/maintenance/SETUP.md` step 1 and use the new ID in `config.js`.
 
 ### 2. Apps Script on the new sheet (first time by hand)
 
@@ -100,7 +100,7 @@ worker, cache `google-sheet.js` too.
 
 ### 4. Deploying script updates
 
-`gas/deploy.js` (copy `internal/supervalue/gas/deploy.js`, change name, files, setupFunction):
+`gas/deploy.js` (copy `internal/apps/supervalue/gas/deploy.js`, change name, files, setupFunction):
 ```js
 require(path.join(shared, 'deploy.js')).run({
   name: 'NewApp',
@@ -120,7 +120,7 @@ node deploy.js status     # / rollback <n>
 ```
 Commit `gas/deploy.json` (not a secret). `~/.st-maintenance-deploy` holds the Desktop OAuth client and the
 refresh token for **andrew@sailtomorrow.com** and must stay out of the repo. If the new sheet is owned by a
-different account, use a different `home` and redo `internal/maintenance/SETUP.md` "One-time setup for
+different account, use a different `home` and redo `internal/apps/maintenance/SETUP.md` "One-time setup for
 `deploy.js`" for that account. If a deploy reports that permissions are needed, run the setup function again.
 
 `config.js` is parsed by `deploy.js` with a regex: keep `clientId: '...'` and `scriptUrl: '...'` in single quotes.
@@ -130,11 +130,11 @@ different account, use a different `home` and redo `internal/maintenance/SETUP.m
 SuperValue (`C:\Users\lyubi\Documents\web-apps\supervalu`, GitHub Pages) does this: it copies this folder into
 `shared/` (with `shared/FROM.md` saying which st-website commit it came from) and `google-sheet.js` into the
 served folder. When this folder changes, re-copy and update `FROM.md`. Alternatively load the browser part
-from `https://sailtomorrow.com/internal/google-sheet/google-sheet.js`.
+from `https://sailtomorrow.com/internal/apps/google-sheet/google-sheet.js`.
 
 ## Testing without Google
 
-Copy `internal/supervalue/test/`: `server.js` serves the app and a fake Apps Script endpoint on another port
+Copy `internal/apps/supervalue/test/`: `server.js` serves the app and a fake Apps Script endpoint on another port
 running the real `SheetAccess.gs` + app `.gs` through `fakegas.js`, with a fake Share list (owner, editor,
 viewer). `phone.js` replaces Google sign-in in Playwright (`ctx.googleAccount = email`). `e2e-access.js`
 covers no-sign-in and forged-session refusals, editor writes, viewer read-only, not-shared wipe,

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Deploys the Maintenance app's Apps Script (the shared SheetAccess.gs + MaintenanceApp.gs) to the
 // Maintenance sheet, keeping the same web app URL. The work is done by the shared
-// internal/google-sheet/deploy.js. Commands: node deploy.js help   (one-time setup: SETUP.md)
+// internal/apps/google-sheet/deploy.js. Commands: node deploy.js help   (one-time setup: SETUP.md)
 'use strict';
 const path = require('path');
 const shared = path.join(__dirname, '..', '..', 'google-sheet');

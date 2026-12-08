@@ -7,12 +7,16 @@
 //   the background.
 // - Other sites (Google sign-in, Sheets API, maps) are never cached here.
 
-const VERSION = '28181c335a';
+const VERSION = '8991667f43';
 const CACHE = 'phoenix-internal-' + VERSION;
 const PRECACHE = [
   "/internal/",
   "/internal/index.html",
   "/internal/manifest.webmanifest",
+  "/internal/apps/maintenance/oil-change-eng.html",
+  "/internal/apps/maintenance/oil-change-spa.html",
+  "/internal/apps/maintenance/raymarine-acu400-eng.html",
+  "/internal/apps/maintenance/raymarine-acu400-spa.html",
   "/internal/css/style.css",
   "/internal/how-to/engine-throttles-eng.html",
   "/internal/how-to/engine-throttles-spa.html",
@@ -91,10 +95,6 @@ const PRECACHE = [
   "/internal/img/routes/S3b - Banana Pig Beach - Overview.jpg",
   "/internal/img/routes/S3b - Banana Pig Beach - Satellite.jpg",
   "/internal/js/pwa.js",
-  "/internal/maintenance/oil-change-eng.html",
-  "/internal/maintenance/oil-change-spa.html",
-  "/internal/maintenance/raymarine-acu400-eng.html",
-  "/internal/maintenance/raymarine-acu400-spa.html",
   "/internal/operations/crew-guide-eng.html",
   "/internal/operations/crew-guide-spa.html",
   "/internal/operations/kitchen-eng.html",
@@ -102,9 +102,9 @@ const PRECACHE = [
   "/internal/operations/routes-eng.html",
   "/internal/operations/routes-spa.html"
 ];
-// Separate apps with their own service worker (e.g. /internal/maintenance/): left alone here.
-const SEPARATE_EXACT = ["/internal/ledger/", "/internal/ledger/.gitignore", "/internal/ledger/SETUP.md", "/internal/ledger/app.js", "/internal/ledger/config.js", "/internal/ledger/index.html", "/internal/ledger/manifest.webmanifest", "/internal/ledger/styles.css", "/internal/ledger/sw.js", "/internal/maintenance/", "/internal/maintenance/app.js", "/internal/maintenance/config.js", "/internal/maintenance/index.html", "/internal/maintenance/manifest.webmanifest", "/internal/maintenance/styles.css", "/internal/maintenance/sw.js", "/internal/supervalue/", "/internal/supervalue/.gitignore", "/internal/supervalue/SETUP.md", "/internal/supervalue/app.js", "/internal/supervalue/apple-touch-icon.png", "/internal/supervalue/config.js", "/internal/supervalue/icon-192.png", "/internal/supervalue/icon-512.png", "/internal/supervalue/index.html", "/internal/supervalue/manifest.webmanifest", "/internal/supervalue/styles.css", "/internal/supervalue/sw.js"];
-const SEPARATE_PREFIXES = ["/internal/ledger/gas/", "/internal/ledger/icons/", "/internal/ledger/test/", "/internal/maintenance/gas/", "/internal/maintenance/icons/", "/internal/maintenance/test/", "/internal/supervalue/gas/", "/internal/supervalue/test/"];
+// Separate apps with their own service worker (e.g. /internal/apps/maintenance/): left alone here.
+const SEPARATE_EXACT = ["/internal/apps/ledger/", "/internal/apps/ledger/.gitignore", "/internal/apps/ledger/SETUP.md", "/internal/apps/ledger/app.js", "/internal/apps/ledger/config.js", "/internal/apps/ledger/index.html", "/internal/apps/ledger/manifest.webmanifest", "/internal/apps/ledger/styles.css", "/internal/apps/ledger/sw.js", "/internal/apps/maintenance/", "/internal/apps/maintenance/app.js", "/internal/apps/maintenance/config.js", "/internal/apps/maintenance/index.html", "/internal/apps/maintenance/manifest.webmanifest", "/internal/apps/maintenance/styles.css", "/internal/apps/maintenance/sw.js", "/internal/apps/supervalue/", "/internal/apps/supervalue/.gitignore", "/internal/apps/supervalue/SETUP.md", "/internal/apps/supervalue/app.js", "/internal/apps/supervalue/apple-touch-icon.png", "/internal/apps/supervalue/config.js", "/internal/apps/supervalue/icon-192.png", "/internal/apps/supervalue/icon-512.png", "/internal/apps/supervalue/index.html", "/internal/apps/supervalue/manifest.webmanifest", "/internal/apps/supervalue/styles.css", "/internal/apps/supervalue/sw.js"];
+const SEPARATE_PREFIXES = ["/internal/apps/ledger/gas/", "/internal/apps/ledger/icons/", "/internal/apps/ledger/test/", "/internal/apps/maintenance/gas/", "/internal/apps/maintenance/icons/", "/internal/apps/maintenance/test/", "/internal/apps/supervalue/gas/", "/internal/apps/supervalue/test/"];
 function isSeparate(path) {
   return SEPARATE_EXACT.includes(path) || SEPARATE_PREFIXES.some((p) => path.startsWith(p));
 }

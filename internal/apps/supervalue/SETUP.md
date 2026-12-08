@@ -1,6 +1,6 @@
 # SuperValue app — setup
 
-The app is at https://sailtomorrow.com/internal/supervalue/ (linked from the Phoenix Internal home page, under Operations).
+The app is at https://sailtomorrow.com/internal/apps/supervalue/ (linked from the Phoenix Internal home page, under Operations).
 It reads and writes the **Entrada** tab of the Super Value sheet through the sheet's Apps Script.
 Until December 2026 it lived in its own repo (andrewskylight/supervalue, served at andrewskylight.github.io/supervalue);
 its history was merged into this folder.
@@ -17,19 +17,19 @@ People sign in with Google. Access is the Super Value sheet's own **Share** list
 A phone stays signed in for 30 days after it was last used. To sign out every phone at once, run
 `saSignOutEveryone` in the Apps Script editor.
 
-Sign-in and access come from the shared code in `internal/google-sheet/` (see its README), the same code the
+Sign-in and access come from the shared code in `internal/apps/google-sheet/` (see its README), the same code the
 Maintenance app uses.
 
 ## Updating the sheet's script
 
 From this folder, on the laptop (uses the same deploy sign-in as Maintenance):
 ```
-cd internal/supervalue/gas
+cd internal/apps/supervalue/gas
 node deploy.js
 ```
-It pushes `SheetAccess` (from `internal/google-sheet/`) and `SuperValueApp`, and updates the web app, keeping its URL.
+It pushes `SheetAccess` (from `internal/apps/google-sheet/`) and `SuperValueApp`, and updates the web app, keeping its URL.
 `Code.gs` (the Update checkbox script) is not touched. The Script ID is saved in `gas/deploy.json`.
-If it says you're not signed in: `node deploy.js login` (one-time setup is in `internal/maintenance/SETUP.md`,
+If it says you're not signed in: `node deploy.js login` (one-time setup is in `internal/apps/maintenance/SETUP.md`,
 "One-time setup for deploy.js"). If the script now needs new permissions, pick **svaSetup** → **Run** in Apps Script
 and approve.
 
@@ -44,7 +44,7 @@ sign-in don't carry over. On each phone, with internet:
 
 ## Each phone
 
-1. Open https://sailtomorrow.com/internal/supervalue/ in **Safari** (iPhone) or **Chrome** (Android).
+1. Open https://sailtomorrow.com/internal/apps/supervalue/ in **Safari** (iPhone) or **Chrome** (Android).
 2. Install it: iPhone **Share → Add to Home Screen**; Android **⋮ → Add to Home screen / Install app**.
 3. Open it **from the home-screen icon** and **Sign in with Google** with an account the sheet is shared with.
 

@@ -2,7 +2,7 @@
 
 Everything a web app needs to sign people in with Google and read and write **its own** Google Sheet.
 Each app keeps its own sheet (Maintenance → Maintenance sheet, SuperValue → Super Value sheet) and only says
-which sheet's script to talk to. The Maintenance app (`internal/maintenance/`) is the working example.
+which sheet's script to talk to. The Maintenance app (`internal/apps/maintenance/`) is the working example.
 
 | File | Runs in | Does |
 |---|---|---|
@@ -45,7 +45,7 @@ sheet.write({ action: 'addRow', text: 'Milk' }).then(function (res) { /* same sh
 cover the account menu. A network failure rejects the promise (that's the "offline" case). Keeping an offline copy
 of the data is up to the app (Maintenance keeps it in localStorage).
 
-For the service worker, give the app a two-line `sw.js` (see `internal/ledger/sw.js`): it sets
+For the service worker, give the app a two-line `sw.js` (see `internal/apps/ledger/sw.js`): it sets
 `self.APP_SW = { cache: 'xx-v1.0.0', files: [...] }` and imports `../google-sheet/app-sw.js`, which also caches
 `google-sheet.js` and `offline-sync.js`. Change the cache version whenever the app's files change.
 
@@ -93,17 +93,17 @@ the app's `config.js`. Run `saSignOutEveryone` in the editor to sign out every p
 
 ## Deploying
 
-Give the app a `gas/deploy.js` like `internal/maintenance/gas/deploy.js` (it lists the two files, the app's
+Give the app a `gas/deploy.js` like `internal/apps/maintenance/gas/deploy.js` (it lists the two files, the app's
 `config.js` and where the script ID is saved), then `node deploy.js login` once and `node deploy.js` for each update.
-The one-time Google Cloud setup for deploying is in `internal/maintenance/SETUP.md`, "One-time setup for deploy.js";
+The one-time Google Cloud setup for deploying is in `internal/apps/maintenance/SETUP.md`, "One-time setup for deploy.js";
 the same sign-in works for every app owned by the same account.
 
 ## Apps that use it
 
-- Maintenance: `internal/maintenance/` (storage prefix `ma.`)
-- SuperValue: `internal/supervalue/` (storage prefix `sva.gs.`)
-- Ledger: `internal/ledger/` (storage prefix `lg.gs.`), on the Andrew-Cash sheet
+- Maintenance: `internal/apps/maintenance/` (storage prefix `ma.`)
+- SuperValue: `internal/apps/supervalue/` (storage prefix `sva.gs.`)
+- Ledger: `internal/apps/ledger/` (storage prefix `lg.gs.`), on the Andrew-Cash sheet
 
 Both are on sailtomorrow.com, which is already an **Authorized JavaScript origin** of the sign-in client ID.
 An app on another site needs its address added there. The files have no dependencies, so an app elsewhere can
-also load the browser part straight from `https://sailtomorrow.com/internal/google-sheet/google-sheet.js`.
+also load the browser part straight from `https://sailtomorrow.com/internal/apps/google-sheet/google-sheet.js`.

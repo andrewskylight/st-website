@@ -27,7 +27,7 @@ You need to be signed in as the sheet's owner (andrew@sailtomorrow.com) for step
 ## 2. Add the script to the sheet
 1. Open the Maintenance sheet → **Extensions → Apps Script**.
 2. Click **+** next to "Files" → **Script**, name it `SheetAccess`. Delete what's in it and paste in all of
-   `internal/google-sheet/SheetAccess.gs` (the shared sign-in and access part).
+   `internal/apps/google-sheet/SheetAccess.gs` (the shared sign-in and access part).
    On the line `var SA_CLIENT_ID = '...'`, paste your Client ID between the quotes.
 3. Click **+** again → **Script**, name it `MaintenanceApp`, and paste in all of `gas/MaintenanceApp.gs`.
 4. Click **Save**. (If the project has a `Code` file with its own `doGet` or `doPost`, the web app can't
@@ -48,15 +48,15 @@ You need to be signed in as the sheet's owner (andrew@sailtomorrow.com) for step
 "Anyone" only means the URL can be called. The script answers only signed-in people the sheet is shared with.
 
 ## 3. Point the app at them
-Edit `internal/maintenance/config.js` and fill in both values:
+Edit `internal/apps/maintenance/config.js` and fill in both values:
 ```js
 clientId: '1234-abc.apps.googleusercontent.com',
 scriptUrl: 'https://script.google.com/macros/s/…/exec'
 ```
-Commit and push. After a minute the app is at <https://sailtomorrow.com/internal/maintenance/>.
+Commit and push. After a minute the app is at <https://sailtomorrow.com/internal/apps/maintenance/>.
 
 ## 4. Each phone
-1. Open <https://sailtomorrow.com/internal/maintenance/> in **Safari** (iPhone) or **Chrome** (Android).
+1. Open <https://sailtomorrow.com/internal/apps/maintenance/> in **Safari** (iPhone) or **Chrome** (Android).
 2. Tap **Sign in with Google** and pick the account the sheet is shared with.
 3. Optional: install it. iPhone: **Share → Add to Home Screen**. Android: **⋮ → Install app**.
    It gets its own "Maintenance" icon. The iPhone home-screen app needs one more sign-in the first time.
@@ -112,8 +112,8 @@ Commit and push. After a minute the app is at <https://sailtomorrow.com/internal
 - Sharing with a Google Group doesn't count. The script sees individual people only.
 
 ## Updating the script
-When `gas/MaintenanceApp.gs` or the shared `internal/google-sheet/SheetAccess.gs` changes, deploy from your computer with one command
-(from the `internal/maintenance/gas` folder):
+When `gas/MaintenanceApp.gs` or the shared `internal/apps/google-sheet/SheetAccess.gs` changes, deploy from your computer with one command
+(from the `internal/apps/maintenance/gas` folder):
 ```
 node deploy.js
 ```
@@ -140,7 +140,7 @@ Signed in as the sheet's owner (andrew@sailtomorrow.com), and using the same Goo
    `%USERPROFILE%\.st-maintenance-deploy\client.json` (on a Mac: `~/.st-maintenance-deploy/client.json`).
    Keep it out of the repo.
 4. Find the script ID: in the sheet, **Extensions → Apps Script → Project Settings** (gear) → copy **Script ID**.
-5. In `internal/maintenance/gas` run:
+5. In `internal/apps/maintenance/gas` run:
    ```
    node deploy.js login
    node deploy.js --script-id <the script ID> --dry-run

@@ -2,7 +2,7 @@
 // Deploys the PHX book's Apps Script (the shared SheetAccess.gs + LedgerApp.gs + PhxApp.gs) to the PHX-Cash sheet's
 // script project ("PHX-Cash"), keeping the same web app URL (the "phx" book in ../../config.js). The sheet's own files
 // there (Cash, PigLovers, CrewTips, OnEdit, Globals, Stripe, Shared, ...) and its handleEdit trigger are left as they are.
-// The work is done by the shared internal/google-sheet/deploy.js.
+// The work is done by the shared internal/apps/google-sheet/deploy.js.
 // Commands: node deploy.js help   (one-time setup: ../../SETUP.md)
 'use strict';
 const fs = require('fs'), path = require('path');

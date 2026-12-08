@@ -2,7 +2,7 @@
 // Deploys the Ledger app's Apps Script (the shared SheetAccess.gs + LedgerApp.gs) to the Andrew-Cash sheet's
 // script project ("Ledger", formerly "Pig_Calcs"), keeping the same web app URL. The sheet's own files there (Cash, PigLovers,
 // CrewTips, OnEdit, Globals, Stripe, Shared, Test) and its handleEdit trigger are left as they are.
-// The work is done by the shared internal/google-sheet/deploy.js.
+// The work is done by the shared internal/apps/google-sheet/deploy.js.
 // Commands: node deploy.js help   (one-time setup: ../SETUP.md)
 'use strict';
 const path = require('path');

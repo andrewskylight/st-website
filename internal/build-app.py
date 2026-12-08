@@ -24,9 +24,10 @@ URL_BASE = "/internal/"
 # Folders/files that are not part of the app.
 SKIP_DIRS = {"_md", "__pycache__", "google-sheet"}   # google-sheet: shared code for the sheet apps, not pages
 SKIP_FILES = {"sw.js", "build-app.py", "compress-images.py", "claude.md", "CLAUDE.md"}
-# Separate installable apps inside internal/ that have their own manifest and
+# Separate installable apps inside internal/apps/ that have their own manifest and
 # service worker. Their files get no app tags and are not cached by sw.js.
-# folder -> names (files or sub-folders) directly inside it that belong to the app
+# folder (under apps/) -> names (files or sub-folders) directly inside it that belong to the app
+APPS_DIR = "apps"
 SEPARATE_APPS = {
     "maintenance": {"index.html", "app.js", "config.js", "styles.css", "sw.js",
                     "manifest.webmanifest",
@@ -56,19 +57,21 @@ HEAD_TAGS = (
 
 def is_separate(rel):
     parts = rel.replace(os.sep, "/").split("/")
-    return len(parts) >= 2 and parts[1] in SEPARATE_APPS.get(parts[0], ())
+    return (len(parts) >= 3 and parts[0] == APPS_DIR
+            and parts[2] in SEPARATE_APPS.get(parts[1], ()))
 
 
 def separate_urls():
     """(exact paths, folder prefixes) the site-wide service worker must leave alone."""
     exact, prefixes = [], []
     for folder, names in sorted(SEPARATE_APPS.items()):
-        exact.append(URL_BASE + folder + "/")
+        base = URL_BASE + APPS_DIR + "/" + folder + "/"
+        exact.append(base)
         for name in sorted(names):
-            if os.path.isdir(os.path.join(ROOT, folder, name)):
-                prefixes.append(URL_BASE + folder + "/" + name + "/")
+            if os.path.isdir(os.path.join(ROOT, APPS_DIR, folder, name)):
+                prefixes.append(base + name + "/")
             else:
-                exact.append(URL_BASE + folder + "/" + name)
+                exact.append(base + name)
     return exact, prefixes
 
 

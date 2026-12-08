@@ -10,7 +10,7 @@
 const VERSION = '__VERSION__';
 const CACHE = 'phoenix-internal-' + VERSION;
 const PRECACHE = __PRECACHE__;
-// Separate apps with their own service worker (e.g. /internal/maintenance/): left alone here.
+// Separate apps with their own service worker (e.g. /internal/apps/maintenance/): left alone here.
 const SEPARATE_EXACT = __SEPARATE_EXACT__;
 const SEPARATE_PREFIXES = __SEPARATE_PREFIXES__;
 function isSeparate(path) {

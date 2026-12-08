@@ -1,6 +1,6 @@
 # Ledger app — setup
 
-The app is at https://sailtomorrow.com/internal/ledger/ (linked from the Phoenix Internal home page, under Applications).
+The app is at https://sailtomorrow.com/internal/apps/ledger/ (linked from the Phoenix Internal home page, under Applications).
 It reads and writes the **Andrew-Cash** tab of the Andrew-Cash sheet through the sheet's own Apps Script project
 (called "Ledger", formerly "Pig_Calcs"; Script ID in `gas/deploy.json`).
 
@@ -48,20 +48,20 @@ To sign out every phone, run `lgSignOutEveryone` in the Apps Script editor.
 
 1. **Add the two files by hand** (`deploy.js` can only update an existing web app). In the sheet: **Extensions →
    Apps Script** (the "Ledger" project). Add a script file `SheetAccess` with the contents of
-   `internal/google-sheet/SheetAccess.gs`, and set its `SA_CLIENT_ID` line to the `clientId` in `config.js`.
+   `internal/apps/google-sheet/SheetAccess.gs`, and set its `SA_CLIENT_ID` line to the `clientId` in `config.js`.
    Add a script file `LedgerApp` with the contents of `gas/LedgerApp.gs`. Save. Leave the other files alone.
 2. **Approve.** In Apps Script pick **lgSetup** → **Run** → approve every permission (especially "Connect to an
    external service"). The log lists who can use the app.
 3. **Deploy.** **Deploy → New deployment → Web app**, Execute as **Me**, Who has access **Anyone** → copy the URL
    ending in `/exec` into `scriptUrl` in `config.js`. "Anyone" is right: the Share list is the access control.
-4. Upload `internal/ledger/` and `internal/google-sheet/` (`google-sheet.js`, `offline-sync.js`, `app-sw.js`) to the site.
-5. From `internal/ledger/gas/`: `node deploy.js --dry-run` should list both files as up to date.
+4. Upload `internal/apps/ledger/` and `internal/apps/google-sheet/` (`google-sheet.js`, `offline-sync.js`, `app-sw.js`) to the site.
+5. From `internal/apps/ledger/gas/`: `node deploy.js --dry-run` should list both files as up to date.
 
 Later script changes: `node deploy.js` (keeps the same URL). `node deploy.js status` / `rollback <n>` as for Maintenance.
 
 ## Each phone
 
-Open https://sailtomorrow.com/internal/ledger/ in Safari (iPhone) or Chrome (Android), install it (Share → Add to
+Open https://sailtomorrow.com/internal/apps/ledger/ in Safari (iPhone) or Chrome (Android), install it (Share → Add to
 Home Screen / ⋮ → Install app), open it from the icon and **Sign in with Google**.
 
 ## Settings files

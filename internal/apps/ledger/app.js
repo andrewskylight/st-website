@@ -42,7 +42,7 @@
     en: {
       title: 'Ledger', balance: 'Balance', pending: 'pending', nPending: '{n} pending', all: 'All', pendingTab: 'Pending', accounts: 'Accounts',
       search: 'Search account or notes…', allAccounts: 'All accounts', sections_ledger: 'Ledger', sections_pig: 'Pig Lovers', sections_cash: 'Cash count',
-      notSetUp: 'The app is not set up yet. See SETUP.md in internal/ledger.',
+      notSetUp: 'The app is not set up yet. See SETUP.md in internal/apps/ledger.',
       notShared: 'No book is shared with {email}.', notSharedHint: 'Sign in with the account the sheets are shared with.', otherAccount: 'Use another account',
       signInTitle: 'Sign in to see the ledger', signInHint: 'Use the Google account the sheets are shared with.',
       noNet: 'No internet and no saved copy yet. Open the app once with internet.', loading: 'Loading…', couldNotLoad: 'Could not load: {e}',
@@ -86,7 +86,7 @@
     es: {
       title: 'Libro', balance: 'Saldo', pending: 'pendiente', nPending: '{n} pendientes', all: 'Todo', pendingTab: 'Pendientes', accounts: 'Cuentas',
       search: 'Buscar cuenta o notas…', allAccounts: 'Todas las cuentas', sections_ledger: 'Libro', sections_pig: 'Pig Lovers', sections_cash: 'Conteo',
-      notSetUp: 'La app aún no está configurada. Ver SETUP.md en internal/ledger.',
+      notSetUp: 'La app aún no está configurada. Ver SETUP.md en internal/apps/ledger.',
       notShared: 'Ningún libro está compartido con {email}.', notSharedHint: 'Entra con la cuenta con la que se comparten las hojas.', otherAccount: 'Usar otra cuenta',
       signInTitle: 'Entra para ver el libro', signInHint: 'Usa la cuenta de Google con la que se comparten las hojas.',
       noNet: 'Sin internet y sin copia guardada. Abre la app una vez con internet.', loading: 'Cargando…', couldNotLoad: 'No se pudo cargar: {e}',

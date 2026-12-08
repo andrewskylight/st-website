@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Deploys the SuperValue app's Apps Script (the shared SheetAccess.gs + SuperValueApp.gs) to the
 // Super Value sheet, keeping the same web app URL. Code.gs in that project is left as it is.
-// The work is done by the shared internal/google-sheet/deploy.js.
+// The work is done by the shared internal/apps/google-sheet/deploy.js.
 // Commands: node deploy.js help   (one-time setup: SETUP.md)
 'use strict';
 const path = require('path');

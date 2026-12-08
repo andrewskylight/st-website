@@ -15,7 +15,7 @@
     { "src": "/internal/icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
   ],
   "shortcuts": [
-    { "name": "Maintenance", "url": "/internal/maintenance/" },
+    { "name": "Maintenance", "url": "/internal/apps/maintenance/" },
     { "name": "Routes", "url": "/internal/operations/routes-eng.html" },
     { "name": "Crew Guide", "url": "/internal/operations/crew-guide-eng.html" }
   ]
