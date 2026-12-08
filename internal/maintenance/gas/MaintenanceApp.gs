@@ -61,7 +61,13 @@ var MA_COLUMNS = {
  * Each write answers with the new `current` too.
  *
  * The app saves changes on the phone first and sends them in a batch (the shared SheetAccess 'batch' action,
- * see SHEET_APP.ops): the same reorder / add / edit / complete / progress, each with an id. A refused one
+ * see SHEET_APP.ops): the same reorder / add / edit / complete / progress, each with an id, plus two that exist
+ * only as ops:
+ *   { action: 'delete', row, was }            deletes a Current item's row (refused like an edit if it changed)
+ *   { action: 'logEdit', logRow, was, item }  changes a Log row. was / item: eng, spa, system, component, loc,
+ *       people, done (as the app read them); item.date = 'yyyy-mm-dd' sets a new Date-Comp (no future days).
+ *       The Log row is `logRow`, not `row`, so Current inserts and deletes earlier in the batch don't move it;
+ *       a Log row inserted earlier in the same batch (complete / progress) does, see MA_LOG_INSERTS. A refused one
  * carries `now` (the item as the sheet has it now) or `gone`, and the phone asks its user what to do with it.
  */
 var SHEET_APP = {
@@ -87,7 +93,14 @@ var SHEET_APP = {
       }
     },
     complete: function (op) { return { shifts: [{ at: maComplete_(op) + 1, by: -1 }] }; },
-    progress: function (op) { maProgress_(op); }
+    progress: function (op) { maProgress_(op); },
+    'delete': function (op) { return { shifts: [{ at: maDelete_(op) + 1, by: -1 }] }; },
+    logEdit: function (op) {
+      try { maLogEdit_(op); } catch (err) {   // someone already made the same change in the sheet: nothing left to do
+        var now = err && err.extra && err.extra.now;
+        if (!(err.code === 'changed' && now && maSameLog_(now, maLogTarget_(now, op.item)))) throw err;
+      }
+    }
   }
 };
 
@@ -278,6 +291,21 @@ function maEdit_(req) {
   } finally { lock.releaseLock(); }
 }
 
+/** Deletes a Current item's row, if it is still as the app last saw it. Returns the row it was on. */
+function maDelete_(req) {
+  var was = maCleanItem_(req.was);
+  var lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    var sh = saTab_(MA_TABS.current);
+    var cols = maColumns_(saGrid_(MA_TABS.current)[0] || []);
+    var cur = maFindUnchanged_(Number(req.row), was, cols);
+    sh.deleteRow(cur.row);
+    SpreadsheetApp.flush();
+    return cur.row;
+  } finally { lock.releaseLock(); }
+}
+
 /**
  * The Current item the app means: same sheet row and description (maKey_), or, if rows moved, the only row
  * with that description. Refused with code 'changed' if it is gone or any editable field differs from what the app saw.
@@ -332,6 +360,10 @@ function maProgress_(req) { maToLog_(req, true); }
  * Progress (keep = true): the row stays, and the Log descriptions are the note, if any, then #the item.
  * Returns the item's Current row (deleted when completed).
  */
+// Log rows inserted by this request (complete / progress): a later logEdit in the same batch names its row
+// as the sheet was before them. Each request to the web app starts again from 0.
+var MA_LOG_INSERTS = 0;
+
 function maToLog_(req, keep) {
   var was = maCleanItem_(req.was), done = maDoneDate_(req.date);
   var note = saClean_(req.note).replace(/\s+/g, ' ').slice(0, 500);
@@ -347,6 +379,7 @@ function maToLog_(req, keep) {
     var src = grid[cur.row - 1] || [];
     // under the headers, taking the formatting of the row below (the newest entry) rather than the headers'
     if (logSh.getLastRow() >= 2) logSh.insertRowBefore(2); else logSh.insertRowAfter(1);
+    MA_LOG_INSERTS++;
     Object.keys(MA_COLUMNS).forEach(function (f) {
       if (logCols[f] === undefined) return;
       var v = f === 'done' ? done : cols[f] === undefined ? '' : saClean_(src[cols[f]]);
@@ -362,15 +395,75 @@ function maToLog_(req, keep) {
 /** Note "New seal fitted" on "Fix the pump" -> "New seal fitted #Fix the pump"; no note -> "#Fix the pump". */
 function maProgressText_(desc, note) { return (note ? note + ' ' : '') + '#' + desc; }
 
+/** Log entries in sheet order, each with its 1-based sheet `row`. */
 function maReadLog_() {
   var g = saGrid_(MA_TABS.log);
   var cols = maColumns_(g[0] || []);
   if (cols.eng === undefined) return [];
   var items = [];
   for (var r = 1; r < g.length; r++) {
-    if (saClean_(g[r][cols.eng]) || (cols.spa !== undefined && saClean_(g[r][cols.spa]))) items.push(maItem_(g[r], cols));
+    if (saClean_(g[r][cols.eng]) || (cols.spa !== undefined && saClean_(g[r][cols.spa]))) {
+      var it = maItem_(g[r], cols);
+      it.row = r + 1;
+      items.push(it);
+    }
   }
   return items;
+}
+
+// ---------- editing a Log entry ----------
+
+var MA_LOG_FIELDS = ['eng', 'spa', 'system', 'component', 'loc', 'people', 'done'];
+
+/** A Log entry's editable fields, cleaned like maCleanItem_ (strings, max 1000 chars). */
+function maCleanLog_(x) {
+  x = x || {};
+  var it = {};
+  MA_LOG_FIELDS.forEach(function (f) { it[f] = saClean_(x[f]).replace(/\s*\n\s*/g, ' ').slice(0, 1000); });
+  return it;
+}
+function maSameLog_(a, b) {
+  var x = maCleanLog_(a), y = maCleanLog_(b);
+  return MA_LOG_FIELDS.every(function (f) { return x[f] === y[f]; });
+}
+/** What the entry `cur` becomes with the app's `item`: its text fields, and Date-Comp from item.date if given. */
+function maLogTarget_(cur, item) {
+  var it = maCleanLog_(item);
+  it.done = item && item.date ? maDoneDate_(item.date) : maCleanLog_(cur).done;
+  return it;
+}
+
+/**
+ * Changes the cells of one Log entry that the app changed. Found like a Current item (row and description, else
+ * the only entry with that description) and refused with 'changed' if any of its fields differs from what the app saw.
+ */
+function maLogEdit_(req) {
+  var was = maCleanLog_(req.was);
+  var lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    var sh = saTab_(MA_TABS.log);
+    var cols = maColumns_(saGrid_(MA_TABS.log)[0] || []);
+    var all = maReadLog_(), row = Number(req.logRow) + MA_LOG_INSERTS, key = maKey_(was), cur = null;
+    all.forEach(function (x) { if (!cur && x.row === row && maKey_(x) === key) cur = x; });
+    if (!cur) {
+      var same = all.filter(function (x) { return maKey_(x) === key; });
+      if (same.length === 1) cur = same[0];
+    }
+    if (!cur) throw saErr_('changed', 'The entry is no longer in the Log', { gone: true });
+    var now = maCleanLog_(cur);
+    MA_LOG_FIELDS.forEach(function (f) {
+      if (cols[f] !== undefined && now[f] !== was[f]) throw saErr_('changed', 'The entry was changed in the sheet', { now: cur });
+    });
+    var it = maLogTarget_(cur, req.item);
+    if (!it.eng && !it.spa) throw saErr_('bad_request', 'Desc-ENG or Desc-SPA is required');
+    MA_LOG_FIELDS.forEach(function (f) {
+      if (cols[f] === undefined || it[f] === now[f]) return;
+      sh.getRange(cur.row, cols[f] + 1).setValue(it[f]);
+    });
+    SpreadsheetApp.flush();
+    return cur.row;
+  } finally { lock.releaseLock(); }
 }
 
 /** [[eng, esp], ...] */
