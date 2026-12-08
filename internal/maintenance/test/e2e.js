@@ -294,7 +294,8 @@ async function newPhone(browser, tokens) {
   ok(await c.locator('.pen').count() === 0 && await c.locator('[data-act=add]').count() === 0, 'no Add or pencils while reordering');
   await c.click('[data-act=reorder]');
   await c.click('[data-tab=log]');
-  ok(await c.locator('.pen').count() === 0 && await c.locator('[data-act=add]').count() === 0, 'no Add or pencils on the Log tab');
+  ok(await c.locator('[data-act=add]').count() === 0 && await c.locator('[data-act=done]').count() === 0 &&
+    await c.locator('[data-act=logedit]').count() === await c.locator('#log .item').count(), 'the Log tab has an edit pencil on each entry, no Add and no ✓');
   await c.click('[data-tab=current]');
 
   await c.screenshot({ path: path.join(shots, '7a-list-editor-es.png') });
@@ -425,6 +426,40 @@ async function newPhone(browser, tokens) {
   ok(await c.textContent('#edit h2') === 'New item' && (await c.textContent('#edit')).includes('Description (English)'), 'the form is in English when the app is');
   await c.screenshot({ path: path.join(shots, '9-add-en.png') });
   await c.keyboard.press('Escape');
+
+  // 15. deleting a Current item (asks first) and editing a Log entry, both saved through the outbox
+  await o.click('[data-tab=current]');
+  const gone = 'How many wet-suits we have and their sizes';
+  const dive = o.locator('.item').filter({ has: o.locator('.desc', { hasText: gone }) });
+  await dive.locator('[data-act=edit]').click();
+  let asked = '';
+  o.once('dialog', d => { asked = d.message(); d.dismiss(); });
+  await o.click('#edit .del');
+  ok(/Delete this item\?/.test(asked) && await o.evaluate(() => document.getElementById('edit').open) && await dive.count() === 1,
+    'Delete asks first; Cancel keeps the item');
+  o.once('dialog', d => d.accept());
+  await o.click('#edit .del');
+  ok(await dive.count() === 0 && (await o.textContent('#toast')) === 'Deleted', 'after OK the item leaves the list at once');
+  await o.evaluate(() => window.__ma.refresh(true)); await settled(o);
+  const logEng = async () => (await ctl('col=' + encodeURIComponent(JSON.stringify(['Log', 4])))).map(String);
+  ok(!(await col(5)).includes(gone) && !(await logEng()).includes(gone), 'the row is deleted from Current and does not go to the Log');
+  await o.click('[data-tab=log]');
+  const mb = o.locator('#log .item').filter({ has: o.locator('.desc', { hasText: /^Replace motherboard$/ }) });
+  await mb.locator('[data-act=logedit]').click();
+  ok(await o.textContent('#edit h2') === 'Edit Log entry' && await o.inputValue('#edit [name=date]') === '2026-11-24' &&
+    await o.inputValue('#edit [name=people]') === 'Hector, Reidel', 'the Log form is filled in, with the completed day');
+  await o.fill('#edit [name=date]', '2099-01-01');
+  await o.click('#edit [type=submit]');
+  ok(await o.textContent('#edit .err') === 'Pick today or an earlier day.', 'a future completed day is refused');
+  await o.fill('#edit [name=date]', '2026-11-20');
+  await o.fill('#edit [name=people]', 'Hector');
+  await o.click('#edit [type=submit]');
+  ok(/Nov 20/.test(await mb.textContent()), 'the entry shows the new day at once');
+  await o.evaluate(() => window.__ma.refresh(true)); await settled(o);
+  const le = await logEng(), li = le.indexOf('Replace motherboard');
+  const lcol = async n => (await ctl('col=' + encodeURIComponent(JSON.stringify(['Log', n])))).map(String);
+  ok((await lcol(6))[li] === '11/20/26' && (await lcol(7))[li] === 'Hector', 'the Log row has the new Date-Comp and People');
+  await o.screenshot({ path: path.join(shots, '11-log-edited.png') });
 
   await browser.close();
   console.log(fails ? fails + ' FAILED' : 'ALL PASSED');
