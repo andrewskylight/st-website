@@ -98,6 +98,10 @@ Give the app a `gas/deploy.js` like `internal/apps/maintenance/gas/deploy.js` (i
 The one-time Google Cloud setup for deploying is in `internal/apps/maintenance/SETUP.md`, "One-time setup for deploy.js";
 the same sign-in works for every app owned by the same account.
 
+To deploy every app at once, double-click `internal/apps/deploy-all.bat` (or run `deploy-all.ps1`, optionally with
+`--dry-run` or `status`). It runs `node deploy.js` in every folder that has a `deploy.js` next to a `deploy.json`,
+so a new app (or book, like `ledger/gas/phx/`) is picked up without changing the script.
+
 ## Apps that use it
 
 - Maintenance: `internal/apps/maintenance/` (storage prefix `ma.`)
