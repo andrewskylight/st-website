@@ -72,7 +72,7 @@ Commit and push. After a minute the app is at <https://sailtomorrow.com/internal
   If someone changed that section in the sheet since the phone last refreshed, nothing is moved: the app
   says so and shows the latest list. Reordering needs internet.
 - **Adding and editing:** editors also see **+ Add** on the Current Items tab and a ✎ pencil on each item.
-  The form has the section (new items only), Desc-ENG (required), Desc-SPA, System, Component, Location,
+  The form has the section (new items only), Desc-ENG and Desc-SPA (either one is enough, not both empty), System, Component, Location,
   People and Needs parts. A new item becomes a new row at the end of its section, with today's Date-Add.
   An edit changes only the cells that were changed. If someone changed that item in the sheet since the
   phone last refreshed, nothing is written: the form keeps what was typed, picks up the other changes,
@@ -148,6 +148,7 @@ node test/server.js &      # app on :8081, fake Apps Script on :8091
 node test/e2e.js
 node test/deploy-test.js   # deploy.js against a fake Apps Script API
 node test/complete-test.js # the script's "complete" action against the fake sheet
+node test/language-test.js # items with only English or only Spanish, against the fake sheet
 ```
 `test/sheet.json` is a copy of the sheet's layout. `test/fakegas.js` runs `SheetAccess.gs` + `MaintenanceApp.gs` unchanged in Node,
 with Google sign-in stubbed.

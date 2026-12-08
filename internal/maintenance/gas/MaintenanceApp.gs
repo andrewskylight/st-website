@@ -17,7 +17,7 @@
  * To sign out every phone at once, run `maSignOutEveryone` from the editor.
  *
  * Sheet format (kept as is):
- *   Current — row 1 = headers. A row with text in column A and no Desc-ENG is a
+ *   Current — row 1 = headers. A row with text in column A and neither Desc-ENG nor Desc-SPA is a
  *             section title ("Monitor", "Current Items" ...). Rows below it are items.
  *   Log     — row 1 = headers, one completed item per row.
  *   Translations — ENG | ESP.
@@ -44,9 +44,10 @@ var MA_COLUMNS = {
  * What the shared SheetAccess.gs serves for this app.
  * read: every load gets { current, log, translations } (plus ok, user, canEdit, session, sheetUrl).
  * actions (editors only), body sent by the app, plus session | idToken:
- *   { action: 'reorder', title, titleRow, order: [{ row, eng }, ...] }
+ *   { action: 'reorder', title, titleRow, order: [{ row, eng, spa }, ...] }
  *       `order` is every item of that section in its new order, each named by the sheet row and
- *       Desc-ENG the app last saw, so a sheet edited in the meantime is noticed instead of scrambled.
+ *       description the app last saw, so a sheet edited in the meantime is noticed instead of scrambled.
+ *   An item needs Desc-ENG or Desc-SPA (either is enough); items are told apart by maKey_.
  *   { action: 'add', title, titleRow, item: { eng, spa, system, component, loc, people, parts } }
  *       adds a row at the end of that section, with today's Date-Add.
  *   { action: 'edit', row, was: { ...the item as the app last saw it }, item: { ...new values } }
@@ -99,6 +100,9 @@ function maItem_(row, cols) {
   return it;
 }
 
+/** What names an item besides its row: Desc-ENG, or for a Spanish-only item its Desc-SPA. */
+function maKey_(it) { return it && it.eng ? 'en:' + it.eng : 'es:' + ((it && it.spa) || ''); }
+
 /** Sections in sheet order: [{title, row, items:[{..., row}]}]. `row` is the 1-based sheet row (0 = no title row). */
 function maReadCurrent_() {
   var g = saGrid_(MA_TABS.current);
@@ -107,8 +111,8 @@ function maReadCurrent_() {
   var sections = [], cur = null;
   for (var r = 1; r < g.length; r++) {
     var row = g[r];
-    var eng = saClean_(row[cols.eng]);
-    if (!eng) {
+    var desc = saClean_(row[cols.eng]) || (cols.spa !== undefined ? saClean_(row[cols.spa]) : '');
+    if (!desc) {                      // no description in either language: a section title (or a blank row)
       var title = '';
       for (var c = 0; c < row.length && !title; c++) title = saClean_(row[c]);
       if (title) { cur = { title: title, row: r + 1, items: [] }; sections.push(cur); }
@@ -140,11 +144,11 @@ function maReorder_(req) {
     if (!sec || sec.items.length !== order.length) throw saErr_('changed', 'The sheet changed');
     // match each requested item to a row of the section: same row and text, else the only row with that text
     var used = {}, target = order.map(function (o) {
-      var eng = saClean_(o && o.eng), row = Number(o && o.row), hit = -1;
-      sec.items.forEach(function (it, i) { if (hit < 0 && !used[i] && it.row === row && it.eng === eng) hit = i; });
+      var key = maKey_({ eng: saClean_(o && o.eng), spa: saClean_(o && o.spa) }), row = Number(o && o.row), hit = -1;
+      sec.items.forEach(function (it, i) { if (hit < 0 && !used[i] && it.row === row && maKey_(it) === key) hit = i; });
       if (hit < 0) {
         var same = [];
-        sec.items.forEach(function (it, i) { if (!used[i] && it.eng === eng) same.push(i); });
+        sec.items.forEach(function (it, i) { if (!used[i] && maKey_(it) === key) same.push(i); });
         if (same.length === 1) hit = same[0];
       }
       if (hit < 0) throw saErr_('changed', 'The sheet changed');
@@ -207,7 +211,7 @@ function maCleanItem_(x) {
 /** Adds a row at the end of a Current section (right under its title if it has no items). Returns its sheet row. */
 function maAdd_(req) {
   var it = maCleanItem_(req.item);
-  if (!it.eng) throw saErr_('bad_request', 'Desc-ENG is required');
+  if (!it.eng && !it.spa) throw saErr_('bad_request', 'Desc-ENG or Desc-SPA is required');
   var lock = LockService.getScriptLock();
   lock.waitLock(20000);
   try {
@@ -240,7 +244,7 @@ function maAdd_(req) {
  */
 function maEdit_(req) {
   var it = maCleanItem_(req.item), was = maCleanItem_(req.was);
-  if (!it.eng) throw saErr_('bad_request', 'Desc-ENG is required');
+  if (!it.eng && !it.spa) throw saErr_('bad_request', 'Desc-ENG or Desc-SPA is required');
   var lock = LockService.getScriptLock();
   lock.waitLock(20000);
   try {
@@ -258,15 +262,16 @@ function maEdit_(req) {
 }
 
 /**
- * The Current item the app means: same sheet row and Desc-ENG, or, if rows moved, the only row with that
- * Desc-ENG. Refused with code 'changed' if it is gone or any editable field differs from what the app saw.
+ * The Current item the app means: same sheet row and description (maKey_), or, if rows moved, the only row
+ * with that description. Refused with code 'changed' if it is gone or any editable field differs from what the app saw.
  */
 function maFindUnchanged_(row, was, cols) {
   var all = [], cur = null;
   maReadCurrent_().forEach(function (s) { all = all.concat(s.items); });
-  all.forEach(function (x) { if (!cur && x.row === row && x.eng === was.eng) cur = x; });
+  var key = maKey_(was);
+  all.forEach(function (x) { if (!cur && x.row === row && maKey_(x) === key) cur = x; });
   if (!cur) {
-    var same = all.filter(function (x) { return x.eng === was.eng; });
+    var same = all.filter(function (x) { return maKey_(x) === key; });
     if (same.length === 1) cur = same[0];
   }
   if (!cur) throw saErr_('changed', 'The item is no longer in the sheet', { gone: true });
@@ -321,7 +326,7 @@ function maToLog_(req, keep) {
     Object.keys(MA_COLUMNS).forEach(function (f) {
       if (logCols[f] === undefined) return;
       var v = f === 'done' ? done : cols[f] === undefined ? '' : saClean_(src[cols[f]]);
-      if (keep && (f === 'eng' || (f === 'spa' && v))) v = maProgressText_(v, note);
+      if (keep && (f === 'eng' || f === 'spa') && v) v = maProgressText_(v, note);   // a language the item lacks stays empty
       if (v !== '') logSh.getRange(2, logCols[f] + 1).setValue(v);
     });
     if (!keep) sh.deleteRow(cur.row);
@@ -338,7 +343,7 @@ function maReadLog_() {
   if (cols.eng === undefined) return [];
   var items = [];
   for (var r = 1; r < g.length; r++) {
-    if (saClean_(g[r][cols.eng])) items.push(maItem_(g[r], cols));
+    if (saClean_(g[r][cols.eng]) || (cols.spa !== undefined && saClean_(g[r][cols.spa]))) items.push(maItem_(g[r], cols));
   }
   return items;
 }
