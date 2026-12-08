@@ -179,3 +179,7 @@ dialog.review .rv-why { color: #b42318; }
 dialog.review .rv-now { color: var(--mute); }
 dialog.review .rv-act { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
 dialog.review .actions { display: flex; justify-content: flex-end; }
+
+/* deleting an item (in its edit form) */
+.btn.danger { color: #b42318; border-color: #f3c4c0; background: #fff; }
+.editf .del { display: block; width: 100%; margin: 4px 0 12px; }

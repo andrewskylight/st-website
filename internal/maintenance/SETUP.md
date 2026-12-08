@@ -2,8 +2,8 @@
 
 The app shows the **Maintenance** Google Sheet on any phone or computer, in English or Spanish.
 It works offline from the last copy it downloaded, and editors' changes are saved on the phone until there
-is signal (see "Offline" below). Editors can add, edit and reorder items in the
-Current Items tab; everything else (section titles, the Log, deleting) is still done in the sheet.
+is signal (see "Offline" below). Editors can add, edit, reorder, complete and delete items in the
+Current Items tab, and edit Log entries; section titles are still done in the sheet.
 
 **Who can use it:** exactly the people the sheet is shared with (owner, editors, commenters, viewers).
 To manage access, use the sheet's **Share** button. People sign in once with "Sign in with Google".
@@ -88,6 +88,13 @@ Commit and push. After a minute the app is at <https://sailtomorrow.com/internal
   because someone changed or removed that item meanwhile is kept, not lost: an orange banner appears, and its
   button opens a list where each one can be applied anyway or discarded.
   Needs the script from December 2026 or later: after updating, run `node deploy.js` in `gas/`.
+- **Deleting:** the item's ✎ form has **Delete item** at the bottom. After "Delete this item?" the row is
+  deleted from the Current tab (it does not go to the Log; use ✓ Completed for that). If someone changed
+  that item in the sheet meanwhile, nothing is deleted: it goes to the review list ("Do it anyway" or keep it).
+- **Editing the Log:** editors also see a ✎ on each Log entry. The form has both descriptions, System,
+  Component, Location, People and the completed day (Date-Comp; no future days). Only changed cells are
+  written. A conflict goes to the review list like any edit. An entry that is still waiting on this phone
+  (completed offline) gets its pencil once it is in the sheet.
 - **Recently Repaired** comes from the Log tab, newest first.
 - **Spanish:** the row's Desc-SPA is used first. If it's empty, the app looks in the Translations tab.
   If there's still nothing, the English text is shown with a "falta traducción" mark.
@@ -153,6 +160,7 @@ node test/e2e.js
 node test/deploy-test.js   # deploy.js against a fake Apps Script API
 node test/complete-test.js # the script's "complete" action against the fake sheet
 node test/language-test.js # items with only English or only Spanish, against the fake sheet
+node test/delete-logedit-test.js # deleting Current items and editing Log entries, in batches like the app
 ```
 `test/sheet.json` is a copy of the sheet's layout. `test/fakegas.js` runs `SheetAccess.gs` + `MaintenanceApp.gs` unchanged in Node,
 with Google sign-in stubbed.

@@ -1,5 +1,5 @@
 /* Maintenance — view of the Maintenance Google Sheet, offline-capable.
- * Editors can also add, edit, reorder and complete Current items, with or without internet: each change is saved on
+ * Editors can also add, edit, reorder, complete and delete Current items, and edit Log entries, with or without internet: each change is saved on
  * the phone first (the shared outbox, ../google-sheet/offline-sync.js) and made in the sheet when there is signal.
  * A change the sheet refuses (someone changed that item in the sheet meanwhile) waits in a review list for the user.
  * Access: one-tap Google sign-in; the script only answers people the sheet is shared with.
@@ -7,7 +7,7 @@
 (function () {
   'use strict';
 
-  var VERSION = '1.9.0';
+  var VERSION = '1.10.0';
   var CFG = window.MA_CONFIG || {};
 
   // ---------- text ----------
@@ -47,7 +47,9 @@
       rvAdd: 'New item', rvEdit: 'Edit', rvDone: 'Completed', rvProgress: 'Progress', rvReorder: 'New order of',
       rvChanged: 'Someone changed this item in the sheet meanwhile.', rvGone: 'This item is no longer in the sheet.',
       rvSecChanged: 'The section was changed in the sheet meanwhile.', rvNow: 'The sheet has now:', rvWas: 'Was:', rvYours: 'Yours:',
-      rvApply: 'Apply my change to it', rvKeep: 'Keep the sheet\'s', rvAnyway: 'Do it anyway', rvRetry: 'Try again', rvDrop: 'Discard'
+      rvApply: 'Apply my change to it', rvKeep: 'Keep the sheet\'s', rvAnyway: 'Do it anyway', rvRetry: 'Try again', rvDrop: 'Discard',
+      del: 'Delete item', delConfirm: 'Delete this item? It is removed from the list and does not go to the Log.', itemDeleted: 'Deleted',
+      logEditTitle: 'Edit Log entry', fDone: 'Completed on', rvDelete: 'Delete', rvLogEdit: 'Log entry edit'
     },
     es: {
       title: 'Mantenimiento', search: 'Buscar…', signIn: 'Inicie sesión para ver la lista de mantenimiento',
@@ -84,7 +86,9 @@
       rvAdd: 'Nuevo artículo', rvEdit: 'Edición', rvDone: 'Completado', rvProgress: 'Avance', rvReorder: 'Nuevo orden de',
       rvChanged: 'Otra persona cambió este artículo en la hoja mientras tanto.', rvGone: 'Este artículo ya no está en la hoja.',
       rvSecChanged: 'La sección cambió en la hoja mientras tanto.', rvNow: 'La hoja tiene ahora:', rvWas: 'Antes:', rvYours: 'Suyo:',
-      rvApply: 'Aplicar mi cambio', rvKeep: 'Dejar el de la hoja', rvAnyway: 'Hacerlo igual', rvRetry: 'Intentar de nuevo', rvDrop: 'Descartar'
+      rvApply: 'Aplicar mi cambio', rvKeep: 'Dejar el de la hoja', rvAnyway: 'Hacerlo igual', rvRetry: 'Intentar de nuevo', rvDrop: 'Descartar',
+      del: 'Eliminar artículo', delConfirm: '¿Eliminar este artículo? Se quita de la lista y no pasa al registro.', itemDeleted: 'Eliminado',
+      logEditTitle: 'Editar entrada del registro', fDone: 'Completado el', rvDelete: 'Eliminación', rvLogEdit: 'Edición del registro'
     }
   };
   // Spanish names for the sheet's section titles. The Translations tab overrides these.
@@ -201,6 +205,18 @@
     FIELDS.forEach(function (f) { o[f] = (it && it[f]) || ''; });
     return o;
   }
+  var LOG_FIELDS = FIELDS.concat('done');
+  /** A Log entry's editable values, as the script's maCleanLog_ compares them. */
+  function logOf(it) { var o = {}; LOG_FIELDS.forEach(function (f) { o[f] = (it && it[f]) || ''; }); return o; }
+  /** 'yyyy-mm-dd' -> 'MM/dd/yy', the way the script writes Date-Comp (so a later change compares equal). */
+  function sheetDate(iso) { var m = String(iso || '').match(/^(\d{4})-(\d{2})-(\d{2})$/); return m ? m[2] + '/' + m[3] + '/' + m[1].slice(2) : ''; }
+  /** In log, the sheet entry a logEdit means: same row and description, else the only one with that description. */
+  function findLog(log, row, was) {
+    var key = itemKey(was), rows = log.filter(function (x) { return x.row > 0; }), hit = null;
+    rows.forEach(function (x) { if (!hit && x.row === row && itemKey(x) === key) hit = x; });
+    if (!hit) { var same = rows.filter(function (x) { return itemKey(x) === key; }); if (same.length === 1) hit = same[0]; }
+    return hit;
+  }
   /** Every item gets a uid the page can name it by: 'r' + its sheet row, or 'n' + the id of the op that adds it. */
   function uidOf(it) { return it._add ? 'n' + it._add : 'r' + it.row; }
   function findSection(secs, title, titleRow) {
@@ -246,7 +262,15 @@
         s.items = list.concat(rest);
         return;
       }
+      if (op.action === 'logEdit') {
+        var le = findLog(log, op.logRow, op.was); if (!le) return;
+        FIELDS.forEach(function (f) { le[f] = op.item[f] || ''; });
+        if (op.item.date) le.done = sheetDate(op.item.date);
+        le._op = op;
+        return;
+      }
       var x = findItem(cur, op.row, op.was, op.added); if (!x) return;
+      if (op.action === 'delete') { x.sec.items.splice(x.i, 1); return; }
       if (op.action === 'edit') { Object.assign(x.it, op.item); if (!op.item.parts) delete x.it.parts; x.it._op = op; }
       else if (op.action === 'complete') { x.sec.items.splice(x.i, 1); log.unshift(logEntry(x.it, op)); }
       else if (op.action === 'progress') log.unshift(logEntry(x.it, op));
@@ -288,6 +312,11 @@
       (tags ? '<div class="tags">' + tags + '</div>' : '') +
       (meta.length ? '<div class="meta">' + meta.join('') + '</div>' : '');
     var cls = (missing ? ' untranslated' : '') + (it._op ? ' unsent' : '');
+    if (!ord && ed && isLog) {   // editors: a pencil opens the Log entry's form
+      return '<li class="item ed' + cls + '"><div class="body">' + body + '</div><div class="ctl">' +
+        '<button type="button" class="pen" data-act="logedit" data-row="' + it.row + '" aria-label="' + esc(t('edit')) +
+        '" title="' + esc(t('edit')) + '">✎</button></div></li>';
+    }
     if (!ord && ed) {   // editors: ✓ marks the item completed, a pencil opens its form
       var at = '" data-uid="' + esc(uidOf(it)) + '" aria-label="';
       return '<li class="item ed' + cls + '"><div class="body">' + body + '</div><div class="ctl">' +
@@ -383,7 +412,7 @@
     $('#tabs').innerHTML = tabHtml('current', t('tabCurrent'), nCur) + tabHtml('log', t('tabLog'), log.length);
     if (S.tab === 'log') {
       html = log.length ? '<div class="section log" id="log"><ul>' +
-        log.map(function (it) { return itemHtml(it, true); }).join('') + '</ul></div>' : '';
+        log.map(function (it) { return itemHtml(it, true, null, canEdit() && it.row > 0); }).join('') + '</ul></div>' : '';
       chips = '';
     }
     if (!(S.tab === 'log' ? log.length : nCur)) html = '<p class="msg">' + esc(t('nothing')) + '</p>';
@@ -583,11 +612,44 @@
       '<div class="two">' + field('system', t('fSystem'), it.system || '', 1) + field('component', t('fComponent'), it.component || '', 1) + '</div>' +
       '<div class="two">' + field('loc', t('fLoc'), it.loc || '', 1) + field('people', t('fPeople'), it.people || '', 1) + '</div>' +
       '<label class="chk"><input type="checkbox" name="parts"' + (it.parts ? ' checked' : '') + '> ' + esc(t('fParts')) + '</label>' +
+      (uid ? '<button type="button" class="btn danger del" data-act="item-delete">🗑 ' + esc(t('del')) + '</button>' : '') +
       '<p class="err" hidden></p>' +
       '<div class="two"><button type="button" class="btn" data-act="edit-cancel">' + esc(t('cancel')) + '</button>' +
       '<button type="submit" class="btn primary">' + esc(t('save')) + '</button></div>' + lists + '</form>';
     dlg.showModal();
     if (!uid) dlg.querySelector(S.lang === 'es' ? '[name=spa]' : '[name=eng]').focus();   // either one is enough
+  }
+  /** The form for a Log entry: its descriptions and details, and the completed day (no future days). */
+  function openLogEditor(row) {
+    var it = findLog(view().log, row, null) || view().log.filter(function (x) { return x.row === row; })[0];
+    if (!it) return;
+    var d = parseDate(it.done), day = d ? isoDay(d) : '', today = isoDay(new Date());
+    E = { mode: 'log', row: row, day: day };
+    var lists = ['system', 'component', 'loc', 'people'].map(function (f) {
+      return '<datalist id="dl-' + f + '">' + suggestions(f).map(function (v) { return '<option value="' + esc(v) + '">'; }).join('') + '</datalist>';
+    }).join('');
+    dlg.innerHTML = '<form class="sheet editf" novalidate>' +
+      '<h2>' + esc(t('logEditTitle')) + '</h2>' +
+      '<label>' + esc(t('fEng')) + '<textarea name="eng" rows="2">' + esc(it.eng || '') + '</textarea></label>' +
+      '<label>' + esc(t('fSpa')) + '<textarea name="spa" rows="2">' + esc(it.spa || '') + '</textarea></label>' +
+      '<div class="two">' + field('system', t('fSystem'), it.system || '', 1) + field('component', t('fComponent'), it.component || '', 1) + '</div>' +
+      '<div class="two">' + field('loc', t('fLoc'), it.loc || '', 1) + field('people', t('fPeople'), it.people || '', 1) + '</div>' +
+      '<label>' + esc(t('fDone')) + '<input type="date" name="date" value="' + day + '" max="' + today + '"></label>' +
+      '<p class="err" hidden></p>' +
+      '<div class="two"><button type="button" class="btn" data-act="edit-cancel">' + esc(t('cancel')) + '</button>' +
+      '<button type="submit" class="btn primary">' + esc(t('save')) + '</button></div>' + lists + '</form>';
+    dlg.showModal();
+  }
+  /** Deletes the item open in the form, after asking. A new item not sent yet is just taken off the queue. */
+  function deleteOpen() {
+    if (!E || !E.uid) return;
+    var x = byUid(E.uid); if (!x) { formError(t('itemGoneForm')); return; }
+    if (!window.confirm(t('delConfirm'))) return;
+    var mine = x.it._op;
+    if (x.it._add && mine && mine.action === 'add' && !box.sending(mine)) {
+      box.set(box.ops().filter(function (o) { return o !== mine && !(o.added === x.it._add && !box.sending(o)); }));
+    } else queueItemOp(x.it, { action: 'delete' });
+    closeEditor(); savedToast('itemDeleted'); render();
   }
   /** The ✓ form: Completed (the item moves to the Log) or Progress made (it stays, an entry goes to the Log).
    *  The day is today unless another one is picked. */
@@ -627,7 +689,7 @@
   dlg.addEventListener('close', function () { E = null; });
   dlg.addEventListener('input', function (e) {
     if ((e.target.name === 'eng' || e.target.name === 'spa') && e.target.value.trim()) formError('');
-    if (e.target.name === 'date') formError(okDay(e.target.value) ? '' : t('doneBad'));
+    if (e.target.name === 'date') formError(okDay(e.target.value) || (E && E.mode === 'log' && !e.target.value) ? '' : t('doneBad'));
   });
   dlg.addEventListener('change', function (e) { if (e.target.name === 'kind') { doneKind(); formError(''); } });
   function okDay(v) { return /^\d{4}-\d{2}-\d{2}$/.test(v) && v <= isoDay(new Date()); }
@@ -643,6 +705,24 @@
       var prog = f.kind.value === 'progress';
       queueItemOp(x.it, prog ? { action: 'progress', date: date, note: f.note.value.trim() } : { action: 'complete', date: date });
       closeEditor(); savedToast(prog ? 'itemProgress' : 'itemDone'); render();
+      return;
+    }
+    if (E.mode === 'log') {
+      var li = {};
+      FIELDS.forEach(function (k) { li[k] = f[k].value.trim(); });
+      if (!li.eng && !li.spa) { formError(t('needEng')); f.eng.focus(); return; }
+      var day = f.date.value;
+      if (day && !okDay(day)) { formError(t('doneBad')); f.date.focus(); return; }
+      if (day && day !== E.day) li.date = day;      // only a changed day is sent; an emptied one keeps the sheet's
+      var le = findLog(view().log, E.row, null) || view().log.filter(function (x) { return x.row === E.row; })[0];
+      if (!le) { formError(t('itemGoneForm')); return; }
+      var ops = box.ops().slice(), k = le._op ? ops.indexOf(le._op) : -1;
+      if (k >= 0 && k === ops.length - 1 && le._op.action === 'logEdit' && !box.sending(le._op)) {   // one edit from the sheet's values
+        var prev = le._op.item;
+        if (!li.date && prev.date) li.date = prev.date;
+        ops[k] = Object.assign({}, le._op, { item: li, id: OfflineSync.uid(), ts: Date.now() }); box.set(ops);
+      } else box.add({ action: 'logEdit', logRow: le.row, was: logOf(le), item: li });
+      closeEditor(); savedToast('itemSaved'); render();
       return;
     }
     var item = { parts: f.parts.checked };
@@ -684,9 +764,9 @@
     title: function () { return t('rvTitle'); }, hint: function () { return t('rvHint'); }, close: function () { return t('close'); },
     describe: function (r) {
       var op = r.op, a = op.action;
-      var what = a === 'add' ? t('rvAdd') : a === 'edit' ? t('rvEdit') : a === 'complete' ? t('rvDone') + ' ' + op.date :
+      var what = a === 'add' ? t('rvAdd') : a === 'edit' ? t('rvEdit') : a === 'delete' ? t('rvDelete') : a === 'logEdit' ? t('rvLogEdit') : a === 'complete' ? t('rvDone') + ' ' + op.date :
         a === 'progress' ? t('rvProgress') + ' ' + op.date + (op.note ? ' · ' + op.note : '') : t('rvReorder') + ' ' + sectionName(op.title);
-      var mine = a === 'add' ? itemText(op.item) : a === 'edit' ? t('rvWas') + ' ' + itemText(op.was) + '\n' + t('rvYours') + ' ' + itemText(op.item)
+      var mine = a === 'add' ? itemText(op.item) : a === 'edit' || a === 'logEdit' ? t('rvWas') + ' ' + itemText(op.was) + '\n' + t('rvYours') + ' ' + itemText(op.item)
         : a === 'reorder' ? '' : itemText(op.was);
       var reason = r.code !== 'changed' ? r.error : a === 'reorder' || a === 'add' ? t('rvSecChanged') : r.now ? t('rvChanged') : t('rvGone');
       return { what: what, mine: mine, reason: reason, now: r.now ? t('rvNow') + ' ' + itemText(r.now) : '' };
@@ -695,7 +775,14 @@
       var op = r.op, now = r.now;
       if (op.action === 'add') return [{ label: t('rvRetry'), primary: true, op: { action: 'add', title: op.title, titleRow: op.titleRow, item: op.item } }, { label: t('rvDrop') }];
       if (op.action === 'reorder' || !now) return [{ label: t('rvDrop'), primary: true }];
+      if (op.action === 'logEdit') {   // fields the user changed keep their value, the others take the sheet's
+        var w = logOf(op.was), mine = op.item, li = logOf(now);
+        FIELDS.forEach(function (f) { if ((mine[f] || '') !== w[f]) li[f] = mine[f] || ''; });
+        delete li.done; if (mine.date) li.date = mine.date;
+        return [{ label: t('rvApply'), primary: true, op: { action: 'logEdit', logRow: now.row, was: logOf(now), item: li } }, { label: t('rvKeep') }];
+      }
       var again = { action: op.action, row: now.row, was: itemOf(now) };
+      if (op.action === 'delete') return [{ label: t('rvAnyway'), primary: true, op: again }, { label: t('rvKeep') }];
       if (op.action === 'edit') again.item = mergeInto(now, op.was, op.item);
       else { again.date = op.date; if (op.action === 'progress') again.note = op.note; }
       return [{ label: t(op.action === 'edit' ? 'rvApply' : 'rvAnyway'), primary: true, op: again }, { label: t('rvKeep') }];
@@ -721,6 +808,8 @@
     if (act === 'edit') { openEditor(a.dataset.uid); return; }
     if (act === 'done') { openDone(a.dataset.uid); return; }
     if (act === 'edit-cancel') { closeEditor(); return; }
+    if (act === 'item-delete') { deleteOpen(); return; }
+    if (act === 'logedit') { openLogEditor(Number(a.dataset.row)); return; }
     if (act === 'review') { review.dlg.open(); return; }
     if (act === 'switch') { if (signOut()) sheet.signIn(); }
     else if (act === 'refresh') { $('#acct').close(); refresh(true); }
