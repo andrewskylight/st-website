@@ -1,14 +1,15 @@
 // Serves the app (port 8080) and two fake Apps Script endpoints, one per book (8090 Andrew, 8091 PHX; other origins
 // like the real thing).
 // The endpoint runs the real ../google-sheet/SheetAccess.gs + gas/LedgerApp.gs, plus the sheet's own Globals/Shared/OnEdit
-// (test/sheet-script/), on test/sheet.json. Google sign-in is faked by test/phone.js.
+// (test/sheet-script/), on test/sheet.json (the Andrew-Cash tab and a Cash Calcs tab). Google sign-in is faked by test/phone.js.
 const http = require('http'), fs = require('fs'), path = require('path');
 const { load } = require('./fakegas');
 const root = path.join(__dirname, '..');
 const shared = path.join(root, '..', 'google-sheet');
 const CLIENT_ID = 'test-client.apps.googleusercontent.com';
 const share = { owner: 'andrew@sailtomorrow.com', editors: ['editor@example.com'], viewers: ['viewer@example.com'] };
-const gas = load(require('./sheet.json').rows,
+const andrewSheet = require('./sheet.json');
+const gas = load({ 'Andrew-Cash': andrewSheet.rows, 'Cash Calcs': andrewSheet.cashCalcs },
   [path.join(shared, 'SheetAccess.gs'), path.join(root, 'gas', 'LedgerApp.gs')]
     .concat(['Globals.gs', 'Shared.gs', 'OnEdit.gs'].map(f => path.join(__dirname, 'sheet-script', f))),
   { clientId: CLIENT_ID, share });
@@ -59,7 +60,7 @@ http.createServer((req, res) => {
     if (u.searchParams.has('handEdit')) { const [r, c, v] = JSON.parse(u.searchParams.get('handEdit')); gas.handEdit(r, c, v); }
     if (u.searchParams.has('share')) { Object.assign(share, JSON.parse(u.searchParams.get('share'))); gas.clearCache(); }
     res.writeHead(200, cors);
-    return res.end(JSON.stringify({ apiDown, view: gas.sheet.view(), formulas: gas.sheet.grid.map(r => r[5]) }));
+    return res.end(JSON.stringify({ apiDown, view: gas.sheet.view(), formulas: gas.sheet.grid.map(r => r[5]), cash: gas.tabs['Cash Calcs'].view() }));
   }
   if (apiDown) { req.destroy(); return; }
   let body = ''; req.on('data', d => body += d);

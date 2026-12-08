@@ -94,4 +94,22 @@ ok('viewer cannot write; stranger cannot read', () => {
   const s = JSON.parse(A.doGet({ parameter: { idToken: tok('someone@example.com') } }).text);
   assert.strictEqual(s.code, 'not_shared');
 });
+ok('no Cash Calcs tab: no Cash count', () => {
+  assert.strictEqual(A.SHEET_APP.read({}, {}).cash, undefined);
+});
+ok('Cash count on a sheet with a Cash Calcs tab: read, save (action and queued), bad counts refused', () => {
+  const sh = require('./sheet.json');
+  const g2 = load({ 'Andrew-Cash': sh.rows, 'Cash Calcs': sh.cashCalcs }, files, { clientId: 'test-client.apps.googleusercontent.com', share });
+  const B = g2.ctx;
+  let c = plain(B.SHEET_APP.read({}, {}).cash);
+  assert.deepStrictEqual(c.denoms, [1, 5, 10, 20, 50, 100]); assert.strictEqual(c.rows.length, 3);
+  assert.deepStrictEqual(c.totals, [113, 0, 0]); assert.strictEqual(c.total, 113);
+  c = plain(B.SHEET_APP.actions.cashSave({ counts: [[1], [0, 0, 0, 2]] }).cash);
+  assert.deepStrictEqual(c.rows[0], [1, '', '', '', '', '']); assert.deepStrictEqual(c.totals, [1, 40, 0]); assert.strictEqual(c.total, 41);
+  B.SHEET_APP.ops.cashSave({ counts: [[], [], [0, 0, 0, 0, 0, 3]] });
+  assert.strictEqual(plain(B.SHEET_APP.read({}, {}).cash).total, 300);
+  assert.throws(() => B.SHEET_APP.actions.cashSave({ counts: [[-1]] }), e => e.code === 'bad_request');
+  assert.throws(() => B.SHEET_APP.actions.cashSave({ counts: [[], [], [], []] }), e => e.code === 'bad_request');
+  assert.ok(B.lgSetup());
+});
 console.log(pass + ' passed');

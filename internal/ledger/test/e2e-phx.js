@@ -69,6 +69,26 @@ let pass = 0; const ok = n => { pass++; console.log('ok  ' + n); };
   assert.strictEqual(s.tabs['PigL-Log'].length, 3);
   ok('Pig Lovers: new day, Stripe payments, Log it (PigL-Log, messages, PHX-Cash)');
 
+  // each message: Copy, WhatsApp, WhatsApp Business (wa.me here; an Android phone gets intents for each app)
+  const share = await page.$$eval('pre.wa + .three', els => els.map(e => [...e.children].map(c => c.textContent + '|' + (c.getAttribute('href') || ''))));
+  assert.ok(share.length >= 1);
+  share.forEach(btns => {
+    assert.deepStrictEqual(btns.map(b => b.split('|')[0]), ['Copy', 'WhatsApp', 'WhatsApp Business']);
+    assert.match(btns[1], /\|https:\/\/wa\.me\/\?text=/); assert.match(btns[2], /\|https:\/\/wa\.me\/\?text=/);
+  });
+  const andr = await browser.newContext({ viewport: { width: 390, height: 844 }, userAgent: 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 Chrome/131.0 Mobile Safari/537.36' });
+  const ap = await andr.newPage();
+  await ap.goto(APP);
+  await ap.waitForSelector('#books [data-book=phx]');
+  await ap.click('#books [data-book=phx]');
+  await ap.click('[data-section=pig]');
+  await ap.waitForSelector('pre.wa');
+  const hrefs = await ap.$$eval('pre.wa + .three a', els => els.map(e => e.getAttribute('href') + ' ' + (e.getAttribute('target') || '')));
+  assert.match(hrefs[0], /^intent:\/\/send\/\?text=.*;package=com\.whatsapp;S\.browser_fallback_url=https%3A%2F%2Fwa\.me.*;end $/);
+  assert.match(hrefs[1], /^intent:\/\/send\/\?text=.*;package=com\.whatsapp\.w4b;.*;end $/);
+  await andr.close();
+  ok('Pig Lovers messages: Copy, WhatsApp and WhatsApp Business (Android opens each app by its package)');
+
   // Cash count
   await page.click('[data-section=cash]');
   await page.waitForSelector('.cgrid');
@@ -121,8 +141,28 @@ let pass = 0; const ok = n => { pass++; console.log('ok  ' + n); };
   // back to Andrew: its own ledger
   await page.click('#books [data-book=andrew]');
   await page.waitForFunction(() => document.querySelector('.bal .big').textContent === '$3,569');
-  assert.strictEqual(await page.isVisible('#sections'), false);
+  assert.strictEqual(await page.locator('#sections button').count(), 2, 'Andrew: Ledger and Cash count, no Pig Lovers');
   ok('switching back to Andrew');
+
+  // Andrew's Cash count (its own Cash Calcs tab), offline first like PHX's
+  const ACTL = 'http://localhost:' + (Number(process.env.PORT || 8080) + 10) + '/__ctl';
+  const actl = () => fetch(ACTL).then(r => r.json());
+  await page.click('[data-section=cash]');
+  await page.waitForSelector('.cgrid');
+  assert.strictEqual(await page.textContent('#cashAll'), '$113');
+  await ctx.setOffline(true);
+  await page.fill('[data-ci="1:3"]', '4');
+  assert.strictEqual(await page.textContent('#cashAll'), '$193');
+  await page.click('[data-act=cash-save]');
+  await page.waitForSelector('.banner');
+  await ctx.setOffline(false);
+  await idle();
+  let a = await actl();
+  assert.strictEqual(a.cash[2][4], 4); assert.strictEqual(a.cash[0][7], 193);
+  assert.strictEqual(await page.locator('.banner').count(), 0);
+  await page.screenshot({ path: path.join(shots, 'andrew-cash.png') });
+  ok('Andrew: Cash count saved offline, then in its own Cash Calcs tab');
+  await page.click('[data-section=ledger]');
 
   // the crew: only the PHX sheet is shared with them
   const c = await browser.newContext({ viewport: { width: 390, height: 844 } });

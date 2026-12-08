@@ -1,6 +1,7 @@
 /* Ledger — a phone-friendly view of the cash books kept in Google Sheets. Each book is one sheet with its own
  * Apps Script (config.js lists them): "Andrew" is the Andrew-Cash tab of the Andrew-Cash sheet; "PHX" is the
  * PHX-Cash sheet, with its ledger tab plus Pig Lovers (PigL-Calcs), Cash count (Cash Calcs) and the Crew tips check.
+ * A book whose sheet has a Cash Calcs tab (both do) gets the Cash count screen.
  * One Google sign-in reaches every book; a book whose sheet isn't shared with that account is simply not shown.
  *
  * Ledger: editors add entries, tick Done, edit and delete, with or without internet. Each change is saved on the
@@ -13,7 +14,7 @@
 (function () {
   'use strict';
 
-  var VERSION = '1.3.0';
+  var VERSION = '1.4.0';
   var CFG = window.APP_CONFIG || {};
   var FIRST_ROW = 3;   // a new entry goes to this sheet row (row 2 is the sheet's blank entry row)
   var BOOK_DEFS = (CFG.books || [{ id: 'andrew', name: 'Andrew', scriptUrl: CFG.scriptUrl }]).map(function (d) {
@@ -76,7 +77,7 @@
       pigStripeList: 'Stripe payments', pigNoStripe: 'No Stripe payments in the sheet for this day.', pigPers: 'pers.', pigLog: 'Log it',
       pigLogged: 'Logged in PigL-Log and PHX-Cash.', pigNotLogged: 'Not logged yet.', pigConfirmLog: 'Log the day {d}?\nWrites PigL-Log, the WhatsApp messages and the Pig Lovers entry in PHX-Cash.',
       pigConfirmNew: 'Start a new day on {d}?\nThe Stripe list and messages of {old} are cleared (they stay in PigL-Log if the day was logged).',
-      pigMsgs: 'WhatsApp messages', copy: 'Copy', copied: 'Copied', whatsapp: 'WhatsApp', pigSaved: 'Saved in the sheet', pigStripeDone: '{n} Stripe payment(s) for the day',
+      pigMsgs: 'WhatsApp messages', copy: 'Copy', copied: 'Copied', whatsapp: 'WhatsApp', whatsappBiz: 'WhatsApp Business', pigSaved: 'Saved in the sheet', pigStripeDone: '{n} Stripe payment(s) for the day',
       pigLoggedToast: 'Logged', pigUnsaved: 'Not saved yet', pigNeedPpl: 'Write the number of people.',
       cashTotal: 'Total', cashRow: 'Count {n}', cashClear: 'Clear all', cashConfirmClear: 'Clear every count?', cashSaved: 'Count saved',
       tips: 'Check crew tips', tipsTitle: 'Crew tips (Stripe, last 3 days)', tipsStripe: 'Stripe', tipsSheet: 'PHX-Cash', tipsAdded: 'Added',
@@ -120,7 +121,7 @@
       pigStripeList: 'Pagos de Stripe', pigNoStripe: 'No hay pagos de Stripe en la hoja para este día.', pigPers: 'pers.', pigLog: 'Registrar',
       pigLogged: 'Registrado en PigL-Log y PHX-Cash.', pigNotLogged: 'Aún no registrado.', pigConfirmLog: '¿Registrar el día {d}?\nEscribe PigL-Log, los mensajes de WhatsApp y la entrada Pig Lovers en PHX-Cash.',
       pigConfirmNew: '¿Empezar un día nuevo el {d}?\nSe borran la lista de Stripe y los mensajes del {old} (quedan en PigL-Log si el día se registró).',
-      pigMsgs: 'Mensajes de WhatsApp', copy: 'Copiar', copied: 'Copiado', whatsapp: 'WhatsApp', pigSaved: 'Guardado en la hoja', pigStripeDone: '{n} pago(s) de Stripe del día',
+      pigMsgs: 'Mensajes de WhatsApp', copy: 'Copiar', copied: 'Copiado', whatsapp: 'WhatsApp', whatsappBiz: 'WhatsApp Business', pigSaved: 'Guardado en la hoja', pigStripeDone: '{n} pago(s) de Stripe del día',
       pigLoggedToast: 'Registrado', pigUnsaved: 'Sin guardar', pigNeedPpl: 'Escribe el número de personas.',
       cashTotal: 'Total', cashRow: 'Conteo {n}', cashClear: 'Borrar todo', cashConfirmClear: '¿Borrar todos los conteos?', cashSaved: 'Conteo guardado',
       tips: 'Revisar propinas', tipsTitle: 'Propinas (Stripe, últimos 3 días)', tipsStripe: 'Stripe', tipsSheet: 'PHX-Cash', tipsAdded: 'Añadido',
@@ -186,6 +187,13 @@
   /** Books this account can open (not refused by their sheet), in config order. */
   function visible() { return books.filter(function (b) { return b.def.scriptUrl && !b.blocked; }); }
   function isPhx(b) { return !!(b && b.S.data && b.S.data.pig); }
+  /** The screens of book b: the ledger, plus Pig Lovers (PHX) and Cash count (any sheet with a Cash Calcs tab). */
+  function sectionsOf(b) {
+    var d = b && b.S.data, out = ['ledger'];
+    if (d && d.pig) out.push('pig');
+    if (d && d.cash) out.push('cash');
+    return out;
+  }
 
   function makeBook(def) {
     var b = { id: def.id, def: def, P: def.prefix, view: null, pigDraft: null, cashDraft: null };
@@ -342,9 +350,8 @@
 
   // ---------- rendering ----------
   function section() {
-    if (!isPhx(B)) return 'ledger';
-    var s = B.S.section;
-    return ['ledger', 'pig', 'cash'].indexOf(s) >= 0 ? s : 'ledger';
+    var s = B && B.S.section;
+    return sectionsOf(B).indexOf(s) >= 0 ? s : 'ledger';
   }
 
   function renderChrome() {
@@ -364,9 +371,9 @@
       x.textContent = t({ all: 'all', pending: 'pendingTab', accounts: 'accounts' }[x.dataset.tab]);
       var on = x.dataset.tab === U.tab; x.classList.toggle('on', on); x.setAttribute('aria-selected', on);
     });
-    var sec = $('#sections'), phx = isPhx(B);
-    sec.hidden = !phx;
-    sec.innerHTML = !phx ? '' : ['ledger', 'pig', 'cash'].map(function (s) {
+    var sec = $('#sections'), secs = sectionsOf(B);
+    sec.hidden = secs.length < 2;
+    sec.innerHTML = secs.length < 2 ? '' : secs.map(function (s) {
       var on = s === section();
       return '<button type="button" data-section="' + s + '" class="' + (on ? 'on' : '') + '" aria-selected="' + on + '">' + esc(t('sections_' + s)) + '</button>';
     }).join('');
@@ -600,10 +607,23 @@
       (ed ? '<button type="button" class="btn primary wide" data-act="pig-log"' + dis(ql) + '>' + esc(ql ? t('queuedW') : t('pigLog')) + '</button>' : '') + '</div>';
     var msgs = (p.messages || []).filter(Boolean);
     if (msgs.length) h += '<div class="card"><h2>' + esc(t('pigMsgs')) + '</h2>' + msgs.map(function (m, i) {
-      return '<pre class="wa">' + esc(m) + '</pre><div class="two"><button type="button" class="btn small" data-act="copy" data-i="' + i + '">' + esc(t('copy')) + '</button>' +
-        '<a class="btn small" target="_blank" rel="noopener" href="https://wa.me/?text=' + encodeURIComponent(m) + '">' + esc(t('whatsapp')) + '</a></div>';
+      return '<pre class="wa">' + esc(m) + '</pre><div class="three"><button type="button" class="btn small" data-act="copy" data-i="' + i + '">' + esc(t('copy')) + '</button>' +
+        '<a class="btn small"' + WA_TARGET + ' href="' + esc(waLink(m, false)) + '">' + esc(t('whatsapp')) + '</a>' +
+        '<a class="btn small"' + WA_TARGET + ' href="' + esc(waLink(m, true)) + '" data-act="wa-biz" data-i="' + i + '">' + esc(t('whatsappBiz')) + '</a></div>';
     }).join('') + '</div>';
     return h;
+  }
+  /** A link that opens WhatsApp (business: WhatsApp Business) with the message typed in, to pick the chat.
+   *  Android: an intent for that app's package, so the right one opens even when both are installed (the
+   *  browser falls back to wa.me if it isn't). Elsewhere wa.me; iPhone has no link for WhatsApp Business, so
+   *  that button opens the phone's share sheet instead (see the 'wa-biz' click). */
+  var ANDROID = /Android/i.test(navigator.userAgent);
+  var WA_TARGET = ANDROID ? '' : ' target="_blank" rel="noopener"';   // an Android intent opens the app, not a tab
+  function waLink(m, business) {
+    var web = 'https://wa.me/?text=' + encodeURIComponent(m);
+    if (!ANDROID) return web;
+    return 'intent://send/?text=' + encodeURIComponent(m) + '#Intent;scheme=whatsapp;package=' +
+      (business ? 'com.whatsapp.w4b' : 'com.whatsapp') + ';S.browser_fallback_url=' + encodeURIComponent(web) + ';end';
   }
   function pigRead(f) {
     var n = function (v) { v = String(v).replace(/[$,\s]/g, ''); return v === '' || isNaN(Number(v)) ? v : Number(v); };
@@ -626,7 +646,7 @@
     return true;
   }
 
-  // ---------- PHX: Cash count ----------
+  // ---------- Cash count (any book whose sheet has a Cash Calcs tab: PHX, Andrew) ----------
   function cashBase(b) {
     var q = lastQueued(b, 'cashSave'), c = (b.S.data && b.S.data.cash) || { rows: [] };
     return (q ? q.counts : c.rows).map(function (r) { return r.slice(); });
@@ -913,6 +933,12 @@
       if (d.ppl === '' || d.ppl == null) { toast(t('pigNeedPpl')); return; }
       if (!window.confirm(t('pigConfirmLog', { d: fmtDay(d.date) }))) return;
       if (pigSaveFirst()) { queue(B, { action: 'pigLog', date: pigNow().date }); if (!online()) savedToast(t('saved')); }
+    }
+    else if (what === 'wa-biz') {
+      if (ANDROID || !navigator.share) return;   // Android: the link opens WhatsApp Business itself
+      ev.preventDefault();
+      var wm = ((B.S.data.pig || {}).messages || []).filter(Boolean)[Number(a.dataset.i)] || '';
+      navigator.share({ text: wm }).catch(function () { });
     }
     else if (what === 'copy') {
       var m = ((B.S.data.pig || {}).messages || []).filter(Boolean)[Number(a.dataset.i)] || '';

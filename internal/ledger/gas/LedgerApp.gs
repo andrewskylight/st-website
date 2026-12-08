@@ -25,6 +25,11 @@
  * The app saves changes on the phone first and sends them in a batch (the shared SheetAccess 'batch' action,
  * see SHEET_APP.ops): the same add / edit / delete, each with an id. A refused edit or delete carries `now`,
  * the entry the sheet has in its place (when one entry is clearly the same one), so the phone can show both.
+ *
+ * Cash count: a sheet with a "Cash Calcs" tab (PHX-Cash, Andrew-Cash) also gets, in every read,
+ *   cash: { denoms: [1, 5, ...], rows: [[count per denomination], ...], totals: [...], total }
+ * and the change { action: 'cashSave', counts: [[...], ...] } (the counts, rows from 2, columns B:G; the tab's own
+ * formulas in column H and H1 do the totals). A sheet without that tab simply has no Cash count.
  */
 
 var LG_TAB = 'Andrew-Cash';   // the default tab; a project whose ledger is another tab defines lgTabHere_() (PhxApp.gs: 'PHX-Cash')
@@ -49,13 +54,16 @@ var LG_COLUMNS = {
 var LG_ACTIONS = {
   add:    function (body) { return saWithLock_(function () { var r = lgAdd_(body.entry); return lgAnswer_({ row: r }); }); },
   edit:   function (body) { return saWithLock_(function () { var r = lgEdit_(body); return lgAnswer_({ row: r }); }); },
-  'delete': function (body) { return saWithLock_(function () { lgDelete_(body); return lgAnswer_({}); }); }
+  'delete': function (body) { return saWithLock_(function () { lgDelete_(body); return lgAnswer_({}); }); },
+  cashSave: function (body) { return saWithLock_(function () { lgCashSave_(body); return { cash: lgCash_() }; }); }
 };
 
 var SHEET_APP = {
   sessionProperty: 'LG_SESSION_KEY',
   read: function (params, user) {
     var out = lgAnswer_();
+    var cash = lgCash_();
+    if (cash) out.cash = cash;
     if (typeof lgMoreRead_ === 'function') saMerge_(out, lgMoreRead_(params, user));
     return out;
   },
@@ -84,7 +92,8 @@ var LG_OPS = {
       }
     });
   },
-  'delete': function (op) { return saWithLock_(function () { var r = lgDelete_(op); return r ? { shifts: [{ at: r + 1, by: -1 }] } : null; }); }
+  'delete': function (op) { return saWithLock_(function () { var r = lgDelete_(op); return r ? { shifts: [{ at: r + 1, by: -1 }] } : null; }); },
+  cashSave: function (op) { return saWithLock_(function () { lgCashSave_(op); }); }
 };
 
 // ---------- setup ----------
@@ -93,6 +102,7 @@ var LG_OPS = {
 function lgSetup() {
   var people = saSetup_();
   lgCols_();
+  Logger.log('Cash count: ' + (lgCashTab_() ? 'tab "' + LG_CASH_TAB + '" found' : 'no "' + LG_CASH_TAB + '" tab, so no Cash count in the app'));
   Logger.log('Setup OK. People who can use the app (from the Share list): ' + people.join(', '));
   return people;
 }
@@ -275,4 +285,52 @@ function lgBalanceFormula_(cols, r) {
   var L = function (c) { var s = ''; c += 1; while (c > 0) { var m = (c - 1) % 26; s = String.fromCharCode(65 + m) + s; c = Math.floor((c - 1) / 26); } return s; };
   var F = L(cols.balance), G = L(cols.done), E = L(cols.inn), D = L(cols.out);
   return '=if(' + G + r + '=TRUE,' + F + (r + 1) + '+' + E + r + '-' + D + r + ',' + F + (r + 1) + ')';
+}
+
+// ---------- Cash count (the "Cash Calcs" tab, when the sheet has one) ----------
+
+var LG_CASH_TAB = 'Cash Calcs';
+var LG_CASH_MAX_ROWS = 40;
+
+function lgCashTab_() { return saSpreadsheet_().getSheetByName(LG_CASH_TAB); }
+
+/** The rows of the count: from row 2 down to the last row with a total formula in column H. */
+function lgCashRows_(sh) {
+  var f = sh.getRange(2, 8, LG_CASH_MAX_ROWS - 1, 1).getFormulas(), n = 0;
+  for (var i = 0; i < f.length; i++) if (f[i][0]) n = i + 1;
+  return n;
+}
+
+/** The count as the sheet has it, or null when the sheet has no Cash Calcs tab. */
+function lgCash_() {
+  var sh = lgCashTab_();
+  if (!sh) return null;
+  var head = sh.getRange(1, 2, 1, 7).getValues()[0];
+  var n = lgCashRows_(sh);
+  var grid = n ? sh.getRange(2, 2, n, 7).getValues() : [];
+  return {
+    denoms: head.slice(0, 6).map(lgNum_), total: lgNum_(head[6]),
+    rows: grid.map(function (r) { return r.slice(0, 6).map(lgNum_); }),
+    totals: grid.map(function (r) { return lgNum_(r[6]); })
+  };
+}
+
+function lgCashSave_(body) {
+  var sh = saTab_(LG_CASH_TAB);
+  var n = lgCashRows_(sh);
+  var counts = Array.isArray(body.counts) ? body.counts : [];
+  if (!n) throw saErr_('setup', 'No count rows in ' + LG_CASH_TAB);
+  if (counts.length > n) throw saErr_('bad_request', 'Too many rows');
+  var out = [];
+  for (var i = 0; i < n; i++) {
+    var r = counts[i] || [], row = [];
+    for (var j = 0; j < 6; j++) {
+      var c = lgNum_(r[j]);
+      if (c !== '' && c < 0) throw saErr_('bad_request', 'A count cannot be negative');
+      row.push(c === 0 ? '' : c);
+    }
+    out.push(row);
+  }
+  sh.getRange(2, 2, n, 6).setValues(out);
+  SpreadsheetApp.flush();
 }

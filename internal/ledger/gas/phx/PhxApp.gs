@@ -7,10 +7,10 @@
  * They and the handleEdit trigger are left as they are. This file calls their functions and uses their cell names,
  * so the app and the sheet's own check boxes always do the same thing. The Stripe key stays in Script Properties.
  *
- * LedgerApp.gs does the PHX-Cash ledger (its tab is named in lgTabHere_ below). Every read also carries:
+ * LedgerApp.gs does the PHX-Cash ledger (its tab is named in lgTabHere_ below) and the Cash count (Cash Calcs, cashSave).
+ * Every read also carries:
  *   pig:  the PigL-Calcs day { date, ppl, cardGross, totalSales, cardActual, pplByCard, cash, crewTips, toPhx,
  *         opening, closing, breakdown: [{ amount, pers, customer }], messages: [phx, guests], logged, posted }
- *   cash: the Cash Calcs count { denoms: [1, 5, ...], rows: [[count per denomination], ...], totals: [...], total }
  *   tipsLast: the last crew tips check { at (ms), by (email), tips: [{ date, stripe, sheet, diff }] }, or null
  *
  * Changes (owner and editors). The app saves them on the phone first and sends them in the ledger's batch when
@@ -22,7 +22,6 @@
  *   { action: 'pigStripe', date }   card payments of that day from Stripe into C3, and the list of payments (F:H)
  *   { action: 'pigLog', date }      Log It: PigL-Log row, WhatsApp messages, and the "Pig Lovers" entry in PHX-Cash
  *                       (`date`: refused if the sheet is on another day by then)
- *   { action: 'cashSave', counts: [[...], ...] }   the Cash Calcs counts (rows from 2, columns B:G)
  *   { action: 'crewTips' }    the sheet's crew tips check: Stripe tips of the last 3 days against the "Crew Tips"
  *                             entries in PHX-Cash; adds one pending entry per day that differs (kept as tipsLast)
  * The sheet's Reset (resetSpreadSheetValues) is never called: it works on whichever tab is open.
@@ -32,14 +31,12 @@
 function lgTabHere_() { return 'PHX-Cash'; }
 
 var PHX_PIG_TAB = 'PigL-Calcs';
-var PHX_CASH_TAB = 'Cash Calcs';
-var PHX_CASH_MAX_ROWS = 40;
 
 /** Run once from the editor (pick phxSetup, then Run): asks for every permission and checks the tabs. */
 function phxSetup() {
   var people = saSetup_();
   lgCols_();
-  [PHX_PIG_TAB, 'PigL-Log', PHX_CASH_TAB].forEach(function (t) { saTab_(t); });
+  [PHX_PIG_TAB, 'PigL-Log', LG_CASH_TAB].forEach(function (t) { saTab_(t); });
   var stripe = !!PropertiesService.getScriptProperties().getProperty('STRIPE_SECRET_KEY');
   Logger.log('Setup OK. Stripe key ' + (stripe ? 'found' : 'MISSING (run setStripeApiKey)') +
              '. People who can use the app (from the Share list): ' + people.join(', '));
@@ -51,7 +48,7 @@ function phxSignOutEveryone() { saSignOutEveryone(); }
 
 // ---------- what every read adds ----------
 
-function lgMoreRead_() { return { book: 'phx', pig: phxPig_(), cash: phxCash_(), tipsLast: phxTipsLast_() }; }
+function lgMoreRead_() { return { book: 'phx', pig: phxPig_(), tipsLast: phxTipsLast_() }; }
 
 /** The same changes, queued on the phone and sent in a batch (SheetAccess saBatch_; the answer is the fresh read). */
 function lgMoreOps_() {
@@ -59,7 +56,6 @@ function lgMoreOps_() {
     pigSave:   function (op) { return saWithLock_(function () { phxSameDay_(op.from, op.date); phxPigSave_(op); }); },
     pigStripe: function (op) { return saWithLock_(function () { phxSameDay_(op.date); phxOpStripe_(phxPigStripe_); }); },
     pigLog:    function (op) { return saWithLock_(function () { phxSameDay_(op.date); return phxRowsAdded_(phxPigLog_); }); },
-    cashSave:  function (op) { return saWithLock_(function () { phxCashSave_(op); }); },
     crewTips:  function (op, user) {
       return saWithLock_(function () {
         return phxRowsAdded_(function () { phxKeepTips_(phxOpStripe_(phxCrewTips_), user); });
@@ -104,7 +100,6 @@ function lgMoreActions_() {
     pigSave:   function (body) { return saWithLock_(function () { phxPigSave_(body); return { pig: phxPig_() }; }); },
     pigStripe: function () { return saWithLock_(function () { var n = phxPigStripe_(); return { pig: phxPig_(), stripeCount: n }; }); },
     pigLog:    function () { return saWithLock_(function () { phxPigLog_(); return lgAnswer_({ pig: phxPig_() }); }); },
-    cashSave:  function (body) { return saWithLock_(function () { phxCashSave_(body); return { cash: phxCash_() }; }); },
     crewTips:  function (body, user) { return saWithLock_(function () { var t = phxCrewTips_(); phxKeepTips_(t, user); return lgAnswer_({ tips: t, tipsLast: phxTipsLast_() }); }); }
   };
 }
@@ -206,46 +201,6 @@ function phxPigLog_() {
   logDailyValues();
   genWhatsAppOutput();
   updatePHXCash();
-  SpreadsheetApp.flush();
-}
-
-// ---------- Cash count (Cash Calcs) ----------
-
-/** The rows of the count: from row 2 down to the last row with a total formula in column H. */
-function phxCashRows_(sh) {
-  var f = sh.getRange(2, 8, PHX_CASH_MAX_ROWS - 1, 1).getFormulas(), n = 0;
-  for (var i = 0; i < f.length; i++) if (f[i][0]) n = i + 1;
-  return n;
-}
-
-function phxCash_() {
-  var sh = saTab_(PHX_CASH_TAB);
-  var head = sh.getRange(1, 2, 1, 7).getValues()[0];
-  var n = phxCashRows_(sh);
-  var grid = n ? sh.getRange(2, 2, n, 7).getValues() : [];
-  return {
-    denoms: head.slice(0, 6).map(lgNum_), total: lgNum_(head[6]),
-    rows: grid.map(function (r) { return r.slice(0, 6).map(lgNum_); }),
-    totals: grid.map(function (r) { return lgNum_(r[6]); })
-  };
-}
-
-function phxCashSave_(body) {
-  var sh = saTab_(PHX_CASH_TAB);
-  var n = phxCashRows_(sh);
-  var counts = Array.isArray(body.counts) ? body.counts : [];
-  if (!n) throw saErr_('setup', 'No count rows in ' + PHX_CASH_TAB);
-  if (counts.length > n) throw saErr_('bad_request', 'Too many rows');
-  var out = [];
-  for (var i = 0; i < n; i++) {
-    var r = counts[i] || [], row = [];
-    for (var j = 0; j < 6; j++) {
-      var c = phxCount_(r[j], 'A count');
-      row.push(c === 0 ? '' : c);
-    }
-    out.push(row);
-  }
-  sh.getRange(2, 2, n, 6).setValues(out);
   SpreadsheetApp.flush();
 }
 

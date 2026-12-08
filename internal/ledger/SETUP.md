@@ -16,6 +16,11 @@ It reads and writes the **Andrew-Cash** tab of the Andrew-Cash sheet through the
   was closed. Signing out removes the copy from the phone (it asks first if changes are still waiting).
 - A change the sheet refuses (that entry was changed or deleted in the sheet meanwhile) is kept for review: an orange
   banner opens a list where each one can be applied anyway or discarded. Nothing is written until you decide.
+- **Cash count**: a book whose sheet has a **Cash Calcs** tab (Andrew-Cash and PHX-Cash) gets a Cash count screen next
+  to the ledger: counts per denomination, saved on the phone first and sent with the ledger's changes. The tab's
+  layout: row 1 = the denominations in B1:G1 and the total in H1; rows from 2 = counts in B:G, each row's total
+  a formula in H (the rows go down to the last H formula). If the Andrew-Cash sheet has no such tab, copy the
+  PHX-Cash sheet's Cash Calcs tab into it (tab menu → Copy to → Existing spreadsheet) and rename it "Cash Calcs".
 
 ## How it stays compatible with the sheet's own script
 
@@ -81,6 +86,7 @@ Home Screen / ⋮ → Install app), open it from the icon and **Sign in with Goo
 - Web app: Execute as Me, Anyone. Its URL is the PHX book in `config.js`. To update it: paste the changed files in the
   editor, then Deploy → Manage deployments → Edit → Version: New version → Deploy (the URL stays the same).
 - Screens: Ledger (PHX-Cash tab, same as Andrew's), Pig Lovers (PigL-Calcs: date, people, card payments, Stripe,
-  Log it, WhatsApp messages), Cash count (Cash Calcs), and the Crew tips check (button on the PHX ledger). Those three
+  Log it, WhatsApp messages with Copy, WhatsApp and WhatsApp Business buttons; on Android each opens that app, on an
+  iPhone WhatsApp Business opens the share sheet, where WhatsApp Business is picked), Cash count (Cash Calcs, the same screen as Andrew's), and the Crew tips check (button on the PHX ledger). Those three
   need signal. A new date on Pig Lovers starts a new day the way the sheet's Reset does, on PigL-Calcs only.
 - Who sees it: whoever the PHX-Cash sheet is shared with (editors can use every screen; viewers read only).
