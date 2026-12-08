@@ -20,6 +20,7 @@
 //   node deploy.js login                 sign in with Google (once; stays signed in)
 //   node deploy.js                       push the script and deploy a new version
 //   node deploy.js --dry-run             show what would change, change nothing
+//   node deploy.js --force               deploy a new version even when nothing changed
 //   node deploy.js status                show the deployed version and recent versions
 //   node deploy.js rollback <version>    point the web app back at an older version
 //   node deploy.js --script-id <id>      save the script ID (once), then deploy
@@ -204,6 +205,15 @@ async function deploy(args) {
     else console.log(c.name + (c.old === null ? ' will be added.' : ' will be replaced (' + c.old.split('\n').length + ' → ' + c.source.split('\n').length + ' lines).'));
   });
   const changed = changes.filter(c => c.old !== c.source);
+
+  // Nothing to deploy when the web app's version already runs exactly these files (--force deploys anyway).
+  if (!changed.length && before && !args.includes('--force')) {
+    const live = await api('GET', 'projects/' + id + '/content?versionNumber=' + before);
+    const liveFiles = live.files || [];
+    const same = sources.every(s => liveFiles.some(f => f.name === s.name && f.type === 'SERVER_JS' && f.source === s.source));
+    if (same) { console.log('\nNo changes: version ' + before + ' already runs this code. Nothing deployed.'); return; }
+    console.log('The code is pushed but the web app still runs an older version. Deploying it.');
+  }
   if (dry) { console.log('\nDry run: nothing changed.'); return; }
 
   // keep a copy of what was there, in case it's needed
@@ -277,7 +287,7 @@ async function run(opts) {
     if (cmd === 'login') return await login();
     if (cmd === 'status') return await status(args);
     if (cmd === 'rollback') return await rollback(args);
-    if (cmd === 'help' || cmd === '--help' || cmd === '-h') return console.log(fs.readFileSync(__filename, 'utf8').split('\n').slice(18, 25).map(l => l.replace(/^\/\/ ?/, '')).join('\n'));
+    if (cmd === 'help' || cmd === '--help' || cmd === '-h') return console.log(fs.readFileSync(__filename, 'utf8').split('\n').slice(18, 26).map(l => l.replace(/^\/\/ ?/, '')).join('\n'));
     if (cmd && !cmd.startsWith('--')) die('Unknown command "' + cmd + '". Try: node deploy.js help');
     return await deploy(args);
   } catch (e) { die('Failed: ' + (e && e.message || e)); }

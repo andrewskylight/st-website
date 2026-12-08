@@ -1,7 +1,7 @@
 # Deploys the Apps Script backend of every app under internal/apps in one go.
 # Finds every gas folder (and sub-book like ledger/gas/phx) that has a deploy.js next to a deploy.json,
 # and runs `node deploy.js` in it. That pushes the script files and moves the web app to a new version,
-# keeping the same /exec URL (see google-sheet/deploy.js). A new app is picked up as soon as it has those two files.
+# keeping the same /exec URL (see google-sheet/deploy.js). An app whose code is already live is skipped (--force deploys anyway). A new app is picked up as soon as it has those two files.
 #
 # Usage: double-click deploy-all.bat, or from PowerShell:
 #   .\deploy-all.ps1              push and deploy every app

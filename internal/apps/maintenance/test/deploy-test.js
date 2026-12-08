@@ -20,6 +20,7 @@ const state = {
   versions: [{ versionNumber: 1, description: 'first' }, { versionNumber: 2, description: 'second' }],
   deployedVersion: 2, puts: 0, tokenCalls: 0
 };
+state.initialFiles = state.files;   // what versions 1 and 2 run
 
 function json(res, code, v) { res.writeHead(code, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(v)); }
 const srv = http.createServer((req, res) => {
@@ -38,12 +39,17 @@ const srv = http.createServer((req, res) => {
       assert.strictEqual(b.deploymentConfig.scriptId, SCRIPT_ID);
       state.deployedVersion = b.deploymentConfig.versionNumber; return json(res, 200, {});
     }
-    if (p === '/content' && req.method === 'GET') return json(res, 200, { scriptId: SCRIPT_ID, files: state.files.map(f => ({ ...f, createTime: 'x', functionSet: {} })) });
+    if (p === '/content' && req.method === 'GET') {
+      const vn = u.searchParams.get('versionNumber'), v = vn && state.versions.find(x => x.versionNumber === Number(vn));
+      const files = v ? (v.files || state.initialFiles) : state.files;
+      return json(res, 200, { scriptId: SCRIPT_ID, files: files.map(f => ({ ...f, createTime: 'x', functionSet: {} })) });
+    }
     if (p === '/content' && req.method === 'PUT') { state.puts++; state.files = b.files; return json(res, 200, b); }
     if (p === '/versions' && req.method === 'POST') {
-      const v = { versionNumber: state.versions.length + 1, description: b.description }; state.versions.push(v); return json(res, 200, v);
+      const v = { versionNumber: state.versions.length + 1, description: b.description, files: state.files }; state.versions.push(v);
+      return json(res, 200, { versionNumber: v.versionNumber, description: v.description });
     }
-    if (p === '/versions' && req.method === 'GET') return json(res, 200, { versions: state.versions });
+    if (p === '/versions' && req.method === 'GET') return json(res, 200, { versions: state.versions.map(v => ({ versionNumber: v.versionNumber, description: v.description })) });
     json(res, 404, { error: { message: 'unknown ' + req.method + ' ' + p } });
   });
 });
@@ -97,6 +103,10 @@ function check(name, cond, extra) { if (!cond) { console.error('FAIL ' + name + 
 
     r = await run();
     check('second deploy skips identical push', r.code === 0 && state.puts === 1 && /already up to date/.test(r.out), r.out);
+    check('nothing deployed when the live version already runs the code', state.versions.length === 3 && state.deployedVersion === 3 && /Nothing deployed/.test(r.out), r.out);
+
+    r = await run('--force');
+    check('--force deploys a new version anyway', r.code === 0 && state.puts === 1 && state.versions.length === 4 && state.deployedVersion === 4, r.out);
 
     r = await run('rollback', '2');
     check('rollback points the deployment at version 2', r.code === 0 && state.deployedVersion === 2, r.out);
@@ -107,10 +117,11 @@ function check(name, cond, extra) { if (!cond) { console.error('FAIL ' + name + 
     // after-deploy check against a fake web app URL
     delete process.env.SHEET_DEPLOY_SKIP_CHECK;
     process.env.SHEET_DEPLOY_CHECK_URL = 'http://127.0.0.1:' + port + '/exec';
-    r = await run();
+    r = await run();   // the live version (2) is older than the pushed code, so this deploys
+    check('deploys when the code is pushed but the live version is older', r.code === 0 && state.puts === 1 && state.deployedVersion === 5, r.out);
     check('after-deploy check passes on a signin answer', r.code === 0 && /Check OK/.test(r.out), r.out);
     process.env.SHEET_DEPLOY_CHECK_URL = 'http://127.0.0.1:' + port + '/exec-auth';
-    r = await run();
+    r = await run('--force');
     check('after-deploy check flags a permissions page', r.code === 2 && /maSetup/.test(r.out), r.out);
     delete process.env.SHEET_DEPLOY_CHECK_URL;
   } finally {
