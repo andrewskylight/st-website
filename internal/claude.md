@@ -86,4 +86,6 @@
 
 - The Ledger is a web app: `ledger/index.html`, reading and writing the Andrew-Cash tab of the Andrew-Cash sheet. Setup and deployment: `ledger/SETUP.md`
 - The sheet has its own Apps Script (project "Ledger", formerly "Pig_Calcs": handleEdit, journalSheet_AddRowTop, Stripe). Keep the tab's layout (row 2 blank entry row, newest on top, Balance formula) and do not change those files; `gas/deploy.js` only replaces SheetAccess and LedgerApp
+- Books: `config.js` lists one Apps Script web app per sheet. "Andrew" (Andrew-Cash sheet, `gas/LedgerApp.gs`) and "PHX" (PHX-Cash sheet: its PHX-Cash ledger plus Pig Lovers, Cash count and the Crew tips check, `gas/phx/PhxApp.gs` next to LedgerApp.gs). One Google sign-in reaches every book; a book whose sheet is not shared with the account is hidden. The PHX-Cash sheet's own script (Cash, PigLovers, CrewTips, Stripe, ...) is called, never changed; never call its resetSpreadSheetValues (it uses the active tab)
+- Menus and labels are English/Spanish (settings); sheet entries are never translated
 - Like `supervalue/`, it is a separate installable app listed under `SEPARATE_APPS` in `build-app.py`, and uses the shared code in `google-sheet/`

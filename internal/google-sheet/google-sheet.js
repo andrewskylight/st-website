@@ -19,6 +19,10 @@
  * Answers with code 'signin' mean: show a sign-in button (renderButton) or call signIn().
  * Answers with code 'not_shared' carry the refused account in `email`.
  * A network failure rejects the promise.
+ *
+ * One page can connect to several scripts (one per sheet, each with its own storagePrefix): one Google sign-in
+ * then reaches all of them (each script still checks its own sheet's Share list and keeps its own session).
+ * Use the same clientId for all; onSignIn is called on each.
  */
 (function (root) {
   'use strict';
@@ -35,6 +39,19 @@
   }
   function lower(s) { return String(s || '').toLowerCase(); }
 
+  // Google sign-in is set up once per page; its answer goes to every connected script.
+  var gisInit = false, listeners = [];
+  function gis() { return root.google && root.google.accounts && root.google.accounts.id; }
+  function initGis_(clientId) {
+    if (gisInit || !gis() || !clientId) return gisInit;
+    root.google.accounts.id.initialize({
+      client_id: clientId, callback: function (resp) { listeners.slice().forEach(function (f) { f(resp); }); }, auto_select: true,
+      cancel_on_tap_outside: false, use_fedcm_for_prompt: true, itp_support: true
+    });
+    gisInit = true;
+    return true;
+  }
+
   function connect(opts) {
     var o = opts || {};
     var prefix = o.storagePrefix || 'gs.';
@@ -45,17 +62,8 @@
     var session = load('session');   // the script's own sign-in, lasts weeks: { t, exp, email }
 
     // ---------- Google sign-in ----------
-    var gisInit = false;
-    function gis() { return root.google && root.google.accounts && root.google.accounts.id; }
-    function initGis() {
-      if (gisInit || !gis() || !o.clientId) return gisInit;
-      root.google.accounts.id.initialize({
-        client_id: o.clientId, callback: onCredential, auto_select: true,
-        cancel_on_tap_outside: false, use_fedcm_for_prompt: true, itp_support: true
-      });
-      gisInit = true;
-      return true;
-    }
+    function initGis() { return initGis_(o.clientId); }
+    listeners.push(onCredential);
     function onCredential(resp) {
       var p = decodeJwt(resp && resp.credential);
       if (!p) return;
@@ -145,5 +153,5 @@
     return api;
   }
 
-  root.GoogleSheet = { connect: connect, version: '1.0.0' };
+  root.GoogleSheet = { connect: connect, version: '1.1.0' };
 })(typeof window !== 'undefined' ? window : this);

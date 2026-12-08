@@ -1,0 +1,284 @@
+{
+ "note": "Made-up PHX-Cash sheet in the real layout (tabs PHX-Cash, PigL-Calcs, PigL-Log, Cash Calcs). Dates are yyyy-mm-dd; '=' cells are formulas (simplified for PigL-Calcs).",
+ "tabs": {
+  "PHX-Cash": [
+   [
+    "Date",
+    "Account",
+    "Notes",
+    "Dr-OUT↑",
+    "Cr-IN↓",
+    "Balance",
+    "Done",
+    "",
+    "Crew-Tips"
+   ],
+   [
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    false
+   ],
+   [
+    "2026-12-06",
+    "Andrew-Cash",
+    "",
+    "",
+    50,
+    "=if(G3=TRUE,F4+E3-D3,F4)",
+    true
+   ],
+   [
+    "2026-12-06",
+    "Rufus",
+    "Andrew",
+    50,
+    "",
+    "=if(G4=TRUE,F5+E4-D4,F5)",
+    true
+   ],
+   [
+    "2026-12-06",
+    "Mayker",
+    "Watch; Headset",
+    "",
+    120,
+    "=if(G5=TRUE,F6+E5-D5,F6)",
+    false
+   ],
+   [
+    "2026-12-06",
+    "Pig Lovers",
+    "",
+    "",
+    60,
+    "=if(G6=TRUE,F7+E6-D6,F7)",
+    true
+   ],
+   [
+    "2026-12-05",
+    "Crew Tips",
+    "",
+    40,
+    "",
+    "=if(G7=TRUE,F8+E7-D7,F8)",
+    true
+   ],
+   [
+    "2026-12-05",
+    "Pig Lovers",
+    "",
+    110,
+    "",
+    "=if(G8=TRUE,F9+E8-D8,F9)",
+    true
+   ],
+   [
+    "2026-12-01",
+    "Opening",
+    "",
+    "",
+    309,
+    "=if(G9=TRUE,F10+E9-D9,F10)",
+    true
+   ]
+  ],
+  "PigL-Calcs": [
+   [
+    "Date",
+    "Fecha",
+    "2026-12-06",
+    "",
+    "",
+    "Amount",
+    "Pers",
+    "Customer"
+   ],
+   [
+    "No of Ppl",
+    "n.º pers.",
+    15,
+    "",
+    "",
+    60,
+    2,
+    "Chiara Padovani"
+   ],
+   [
+    "Card Pmts",
+    "P. Bruto de Tarjeta",
+    252,
+    false,
+    "",
+    60,
+    2,
+    "Marie Asak"
+   ],
+   [
+    "",
+    "",
+    "",
+    "",
+    "",
+    60,
+    2,
+    "Lawrence Bowie"
+   ],
+   [
+    "Total Sales",
+    "Ventas totales",
+    "=C2*30"
+   ],
+   [
+    "Card Pmts",
+    "P. de Tarjeta",
+    "=C3*20/21"
+   ],
+   [
+    "Pp by Card",
+    "n.º Pers. Tarjeta",
+    "=C6/30"
+   ],
+   [
+    "Cash Pmts",
+    "Pagos en efectivo",
+    "=C5-C6"
+   ],
+   [],
+   [
+    "",
+    "Crew Tips",
+    "=C8-C11"
+   ],
+   [
+    "",
+    "PHX-Cash",
+    "=C2*4"
+   ],
+   [],
+   [
+    "Balance",
+    "PHX-Cash (Saldo)"
+   ],
+   [
+    "Openning",
+    "Saldo inicial",
+    159
+   ],
+   [
+    "Closing",
+    "Saldo final",
+    "=C14+C11"
+   ],
+   [],
+   [
+    false,
+    "Reset (A17)"
+   ],
+   [],
+   [
+    false,
+    "Log It (A19)"
+   ],
+   [
+    "old message"
+   ],
+   [
+    "#guests; 12/06/26; 15"
+   ]
+  ],
+  "PigL-Log": [
+   [
+    "Date",
+    "Ppl",
+    "Card gross",
+    "Total",
+    "Card",
+    "Ppl card",
+    "Cash",
+    "Crew tips",
+    "To PHX",
+    "Opening",
+    "Closing"
+   ],
+   [
+    "2026-12-05",
+    10,
+    0,
+    300,
+    0,
+    0,
+    300,
+    190,
+    110,
+    49,
+    159
+   ]
+  ],
+  "Cash Calcs": [
+   [
+    "",
+    1,
+    5,
+    10,
+    20,
+    50,
+    100,
+    "=SUM(H2:H6)"
+   ],
+   [
+    "",
+    2,
+    1,
+    "",
+    "",
+    "",
+    2,
+    "=SUMPRODUCT($B$1:$G$1,B2:G2)"
+   ],
+   [
+    "",
+    "",
+    14,
+    3,
+    25,
+    5,
+    6,
+    "=SUMPRODUCT($B$1:$G$1,B3:G3)"
+   ],
+   [
+    "",
+    "",
+    1,
+    "",
+    "",
+    "",
+    "",
+    "=SUMPRODUCT($B$1:$G$1,B4:G4)"
+   ],
+   [
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "=SUMPRODUCT($B$1:$G$1,B5:G5)"
+   ],
+   [
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "=SUMPRODUCT($B$1:$G$1,B6:G6)"
+   ]
+  ]
+ }
+}

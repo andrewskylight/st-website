@@ -1,5 +1,6 @@
 /**
- * Ledger app — what the app reads from and writes to the "Andrew-Cash" tab of the Andrew-Cash sheet.
+ * Ledger app — what the app reads from and writes to a ledger tab: "Andrew-Cash" in the Andrew-Cash sheet,
+ * "PHX-Cash" in the PHX-Cash sheet (that project adds PhxApp.gs, which names its tab in lgTabHere_).
  *
  * Sign-in and access come from the shared SheetAccess file next to this one (internal/google-sheet/):
  * only people the sheet is shared with get in; viewers read, the owner and editors write.
@@ -26,7 +27,8 @@
  * the entry the sheet has in its place (when one entry is clearly the same one), so the phone can show both.
  */
 
-var LG_TAB = 'Andrew-Cash';
+var LG_TAB = 'Andrew-Cash';   // the default tab; a project whose ledger is another tab defines lgTabHere_() (PhxApp.gs: 'PHX-Cash')
+function lgTab_() { return typeof lgTabHere_ === 'function' ? lgTabHere_() : LG_TAB; }
 var LG_BLANK_ROW = 2;      // same as JOURNAL_BLANK_ROW in Globals.gs
 var LG_FIRST_ROW = 3;      // same as JOURNAL_FIRST_ROW
 
@@ -41,13 +43,26 @@ var LG_COLUMNS = {
   done:    ['Done']
 };
 
+// A project with more than the ledger (PhxApp.gs) defines lgMoreRead_(params, user) -> extra fields for every read,
+// and lgMoreActions_() -> { name: function (body, user) }. They are looked up on each call, so file order doesn't matter.
+var LG_ACTIONS = {
+  add:    function (body) { return saWithLock_(function () { var r = lgAdd_(body.entry); return lgAnswer_({ row: r }); }); },
+  edit:   function (body) { return saWithLock_(function () { var r = lgEdit_(body); return lgAnswer_({ row: r }); }); },
+  'delete': function (body) { return saWithLock_(function () { lgDelete_(body); return lgAnswer_({}); }); }
+};
+
 var SHEET_APP = {
   sessionProperty: 'LG_SESSION_KEY',
-  read: function () { return lgAnswer_(); },
-  actions: {
-    add:    function (body) { return saWithLock_(function () { var r = lgAdd_(body.entry); return lgAnswer_({ row: r }); }); },
-    edit:   function (body) { return saWithLock_(function () { var r = lgEdit_(body); return lgAnswer_({ row: r }); }); },
-    'delete': function (body) { return saWithLock_(function () { lgDelete_(body); return lgAnswer_({}); }); }
+  read: function (params, user) {
+    var out = lgAnswer_();
+    if (typeof lgMoreRead_ === 'function') saMerge_(out, lgMoreRead_(params, user));
+    return out;
+  },
+  get actions() {
+    var all = {}, k, more = typeof lgMoreActions_ === 'function' ? lgMoreActions_() : {};
+    for (k in LG_ACTIONS) all[k] = LG_ACTIONS[k];
+    for (k in more) all[k] = more[k];
+    return all;
   },
   // changes saved on the phone, sent in a batch (SheetAccess saBatch_); the answer is the fresh read
   ops: {
@@ -80,11 +95,11 @@ function lgSignOutEveryone() { saSignOutEveryone(); }
 // ---------- reading ----------
 
 function lgCols_() {
-  var sh = saTab_(LG_TAB);
+  var sh = saTab_(lgTab_());
   var headers = sh.getRange(1, 1, 1, Math.max(sh.getLastColumn(), 1)).getValues()[0];
   var cols = saColumns_(headers, LG_COLUMNS);   // 0-based
   ['date', 'account', 'notes', 'out', 'inn', 'balance', 'done'].forEach(function (f) {
-    if (cols[f] === undefined) throw saErr_('setup', 'Column "' + LG_COLUMNS[f][0] + '" not found in ' + LG_TAB);
+    if (cols[f] === undefined) throw saErr_('setup', 'Column "' + LG_COLUMNS[f][0] + '" not found in ' + lgTab_());
   });
   return cols;
 }
@@ -114,7 +129,7 @@ function lgEntry_(row, cols, tz, r) {
 
 /** Every entry, top to bottom (newest first), with its sheet row. Row 2 is included only if something was typed there. */
 function lgRead_() {
-  var sh = saTab_(LG_TAB), cols = lgCols_(), tz = lgTz_();
+  var sh = saTab_(lgTab_()), cols = lgCols_(), tz = lgTz_();
   var n = sh.getLastRow() - 1;
   if (n < 1) return [];
   var data = sh.getRange(2, 1, n, sh.getLastColumn()).getValues();
@@ -132,7 +147,7 @@ function lgAnswer_(extra) {
   SpreadsheetApp.flush();
   var out = extra || {};
   out.entries = lgRead_();
-  out.tab = LG_TAB;
+  out.tab = lgTab_();
   return out;
 }
 
@@ -176,7 +191,7 @@ function lgSame_(a, b) { return String(a === undefined ? '' : a) === String(b ==
 /** Adds a new entry at the top, the same way the sheet does when someone types into row 2. Returns its row (3). */
 function lgAdd_(x) {
   var e = lgClean_(x);
-  var sh = saTab_(LG_TAB), cols = lgCols_();
+  var sh = saTab_(lgTab_()), cols = lgCols_();
   var blank = lgEntry_(sh.getRange(LG_BLANK_ROW, 1, 1, sh.getLastColumn()).getValues()[0], cols, lgTz_(), LG_BLANK_ROW);
   if (blank) throw saErr_('busy', 'Row ' + LG_BLANK_ROW + ' of the sheet has an unfinished entry. Finish or clear it in the sheet first.');
   lgWrite_(sh, cols, LG_BLANK_ROW, e, null);
@@ -186,8 +201,8 @@ function lgAdd_(x) {
 
 /** The sheet's own journalSheet_AddRowTop (Shared.gs) when it is there, so both always behave the same. */
 function lgAddRowTop_() {
-  if (typeof journalSheet_AddRowTop === 'function') { journalSheet_AddRowTop(LG_TAB); return; }
-  var sh = saTab_(LG_TAB);
+  if (typeof journalSheet_AddRowTop === 'function') { journalSheet_AddRowTop(lgTab_()); return; }
+  var sh = saTab_(lgTab_());
   sh.insertRowBefore(LG_BLANK_ROW);
   sh.getRange('F4').copyTo(sh.getRange('F3'), SpreadsheetApp.CopyPasteType.PASTE_FORMULA, false);
 }
@@ -226,7 +241,7 @@ function lgKey_(e) {
 function lgEdit_(body) {
   var e = lgClean_(body.entry);
   var cur = lgFind_(body.row, body.was);
-  var sh = saTab_(LG_TAB), cols = lgCols_();
+  var sh = saTab_(lgTab_()), cols = lgCols_();
   lgWrite_(sh, cols, cur.row, e, cur);
   return cur.row;
 }
@@ -235,7 +250,7 @@ function lgEdit_(body) {
  *  Returns the row deleted (0 when only the unfinished entry in row 2 was cleared). */
 function lgDelete_(body) {
   var cur = lgFind_(body.row, body.was);
-  var sh = saTab_(LG_TAB), cols = lgCols_();
+  var sh = saTab_(lgTab_()), cols = lgCols_();
   if (cur.row === LG_BLANK_ROW) {   // an unfinished entry in the entry row: just clear what was typed
     ['date', 'account', 'notes', 'out', 'inn'].forEach(function (f) { sh.getRange(LG_BLANK_ROW, cols[f] + 1).setValue(''); });
     sh.getRange(LG_BLANK_ROW, cols.done + 1).setValue(false);

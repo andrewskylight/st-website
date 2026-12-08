@@ -61,11 +61,26 @@ Home Screen / ⋮ → Install app), open it from the icon and **Sign in with Goo
 
 ## Settings files
 
-- `config.js`: the Google sign-in client ID and the sheet script's web app URL. Neither is a secret.
+- `config.js`: the Google sign-in client ID and one web app URL per book (Andrew, PHX). None is a secret.
 - `gas/deploy.json`: the Apps Script project's Script ID.
 
 ## Tests
 
 - `node test/unit.js`: the sheet script (add, Done, edit, conflicts, delete, formulas, access) on a fake sheet.
+- `node test/phx-unit.js`: the PHX book's script (Pig Lovers, Stripe, Log it, Cash count, Crew tips) on a fake PHX-Cash
+  sheet with a fake Stripe, using copies of the sheet's own files (`test/phx-sheet-script/`).
 - `node test/server.js` (app on :8080, fake Apps Script on :8090, made-up entries from `test/sheet.json`), then in
   another window `node test/e2e.js` (Playwright; `CHROME=<path>` to use an installed Chrome). Restart the server between runs.
+  The server also runs the PHX book (:8091, `test/phx-sheet.json`); `node test/e2e-phx.js` tests it and the book switch.
+
+## The PHX book (PHX-Cash sheet)
+
+- Script: the PHX-Cash sheet's own Apps Script project (Extensions → Apps Script, project "PHX-Cash", Script ID
+  `1zwp3vevfqhakxXCwmU51ohAiGIucV0eTU60xdLwzu7MNceO6alw-xdFm`) holds the sheet's files plus `SheetAccess`, `LedgerApp`
+  and `PhxApp` (`gas/phx/PhxApp.gs`). Setup function: `phxSetup` (checks the tabs and that the Stripe key is set).
+- Web app: Execute as Me, Anyone. Its URL is the PHX book in `config.js`. To update it: paste the changed files in the
+  editor, then Deploy → Manage deployments → Edit → Version: New version → Deploy (the URL stays the same).
+- Screens: Ledger (PHX-Cash tab, same as Andrew's), Pig Lovers (PigL-Calcs: date, people, card payments, Stripe,
+  Log it, WhatsApp messages), Cash count (Cash Calcs), and the Crew tips check (button on the PHX ledger). Those three
+  need signal. A new date on Pig Lovers starts a new day the way the sheet's Reset does, on PigL-Calcs only.
+- Who sees it: whoever the PHX-Cash sheet is shared with (editors can use every screen; viewers read only).

@@ -144,12 +144,13 @@ let pass = 0; const ok = n => { pass++; console.log('ok  ' + n); };
   assert.strictEqual(await vp.isVisible('#addFab'), false);
   assert.strictEqual(await vp.locator('button.done').count(), 0);
   assert.match(await vp.textContent('#syncBtn'), /view only/);
-  ok('viewer: read only');
+  assert.strictEqual(await vp.isVisible('#books'), false, 'the PHX sheet is not shared with the viewer: no book switch');
+  ok('viewer: read only, and only the book shared with them');
 
   // someone the sheet isn't shared with
   const x = await browser.newContext(); x.googleAccount = 'stranger@example.com';
   const xp = await x.newPage(); await xp.goto(APP);
-  await xp.waitForSelector('text=not shared with stranger@example.com');
+  await xp.waitForSelector('text=shared with stranger@example.com');
   ok('not shared: refused');
 
   await browser.close();

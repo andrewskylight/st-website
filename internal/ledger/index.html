@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Ledger</title>
   <meta name="theme-color" content="#1d4436">
-  <meta name="app-version" content="1.1.0">
+  <meta name="app-version" content="1.2.0">
   <meta name="robots" content="noindex, nofollow">
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icons/icon-192.png">
@@ -19,10 +19,12 @@
 <body>
   <header id="top">
     <div class="bar">
-      <h1>Ledger</h1>
+      <h1 id="title">Ledger</h1>
+      <div id="books" class="books" hidden></div>
       <button id="syncBtn" class="pill" type="button" hidden></button>
       <button id="acctBtn" class="icon" type="button" aria-label="Settings">⚙︎</button>
     </div>
+    <nav id="sections" class="tabs sections" hidden></nav>
     <div id="summary" class="summary" hidden></div>
     <div class="sub" id="filters" hidden>
       <input id="search" type="search" placeholder="Search account or notes…" autocomplete="off">
@@ -39,6 +41,7 @@
 
   <dialog id="acct"></dialog>
   <dialog id="edit"></dialog>
+  <dialog id="info"></dialog>
   <button type="button" id="addFab" class="fab" data-act="add" aria-label="New entry" hidden>+</button>
   <div id="toast" class="toast" hidden></div>
 

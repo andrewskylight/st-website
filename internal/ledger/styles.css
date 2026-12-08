@@ -168,3 +168,53 @@ dialog.review .rv-why { color: var(--out); }
 dialog.review .rv-now { color: var(--mute); }
 dialog.review .rv-act { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
 dialog.review .actions { display: flex; justify-content: flex-end; }
+
+/* books (Andrew | PHX) and the PHX sections */
+.bar h1[hidden] { display: none; }
+.books { flex: 1; display: flex; gap: 4px; }
+.books[hidden] { display: none; }
+.books button { border: 0; border-radius: 999px; padding: 5px 14px; font-weight: 650; background: rgba(255,255,255,.14); color: #fff; }
+.books button.on { background: #fff; color: var(--green); }
+.sections { margin-top: 6px; }
+.sections button { font-size: .9rem; }
+.tools { display: flex; justify-content: flex-end; margin: 0 0 10px; }
+.langs { display: flex; gap: 8px; margin: 4px 0 8px; }
+
+/* PHX: Pig Lovers and Cash count */
+main .card { padding: 14px; margin: 0 0 10px; box-shadow: 0 1px 2px rgba(16,24,40,.06); }
+main .card h2 { font-size: .8rem; font-weight: 650; color: var(--mute); text-transform: uppercase; letter-spacing: .04em; margin: 0 0 10px; }
+.pig label { display: block; margin: 0 0 10px; font-size: .82rem; font-weight: 600; color: var(--mute); }
+.pig input, .cgrid input {
+  display: block; width: 100%; margin-top: 3px; border: 1px solid var(--line); border-radius: 8px; padding: 9px 10px;
+  font: inherit; font-size: 16px; color: var(--ink); background: #fff; min-height: 42px; font-variant-numeric: tabular-nums;
+}
+.pig input[readonly], .cgrid input[readonly] { background: var(--bg); }
+.two { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.with { display: flex; gap: 8px; align-items: center; }
+.with input { flex: 1; }
+.with .btn { flex: none; margin-top: 3px; }
+.pigsave { display: flex; align-items: center; justify-content: flex-end; gap: 10px; }
+.unsaved { color: var(--amber); font-size: .85rem; font-weight: 600; }
+.unsaved[hidden] { display: none; }
+.kvs { padding: 4px 14px; }
+.kv { display: flex; justify-content: space-between; gap: 10px; padding: 7px 0; border-top: 1px solid var(--line); font-variant-numeric: tabular-nums; }
+.kv:first-child { border-top: 0; }
+.kv span { color: var(--mute); }
+.kv.em strong { color: var(--green); }
+.kv.big { border: 0; padding-top: 0; font-size: 1.2rem; }
+.stripe { list-style: none; margin: 0; padding: 0; }
+.stripe li { display: grid; grid-template-columns: 1fr auto auto; gap: 10px; padding: 6px 0; border-top: 1px solid var(--line); font-variant-numeric: tabular-nums; }
+.stripe li:first-child { border-top: 0; }
+.stripe .n { color: var(--mute); }
+.status { color: var(--amber); font-weight: 600; margin: 0 0 10px; }
+.status.ok { color: var(--in); }
+.btn.wide { width: 100%; }
+pre.wa { white-space: pre-wrap; font: inherit; font-size: .9rem; background: var(--bg); border-radius: 8px; padding: 10px; margin: 0 0 8px; }
+.cgrid { display: grid; grid-template-columns: 1.4em repeat(var(--n), minmax(0, 1fr)) 4.6em; gap: 4px; align-items: center; margin: 6px 0 12px; }
+.cgrid .dh { text-align: center; font-size: .8rem; font-weight: 650; color: var(--mute); }
+.cgrid .rl { font-size: .8rem; color: var(--mute); text-align: center; }
+.cgrid .rt { text-align: right; font-size: .85rem; font-variant-numeric: tabular-nums; }
+.cgrid input { margin: 0; padding: 7px 4px; text-align: center; min-height: 38px; }
+table.tips { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; margin: 6px 0 10px; }
+table.tips th, table.tips td { text-align: right; padding: 5px 4px; border-top: 1px solid var(--line); font-size: .9rem; }
+table.tips th:first-child, table.tips td:first-child { text-align: left; }
