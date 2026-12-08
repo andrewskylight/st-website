@@ -2,7 +2,7 @@
 (function () {
   'use strict';
 
-  var VERSION = '2.2.0';
+  var VERSION = '2.3.0';
 
   // ---------- text ----------
   var T = {
@@ -76,23 +76,22 @@
 
   var S = {
     items: load('items', []),
-    outbox: load('outbox', []),
     checked: load('checked', {}),
     lang: load('lang', (navigator.language || 'en').slice(0, 2) === 'es' ? 'es' : 'en'),
     tab: load('tab', 'shop'),
     hideDone: load('hideDone', false),
     collapsed: load('collapsed', {}),   // isle groups folded on this phone (not synced)
-    lastSync: load('lastSync', 0),
     trip: load('trip', null),
     canEdit: load('canEdit', true),     // false: the sheet is shared with this account as viewer
     email: load('email', ''),
     sheetUrl: load('sheetUrl', ''),
     auth: '',                          // '' | 'signin' (needs Google sign-in) | 'not_shared'
-    syncing: false, lastError: null, query: ''
+    query: ''
   };
+  // the queued changes and the last sync time are kept by the shared outbox (sva.outbox, sva.lastSync)
   function persist() {
-    store('items', S.items); store('outbox', S.outbox); store('checked', S.checked);
-    store('lang', S.lang); store('tab', S.tab); store('hideDone', S.hideDone); store('collapsed', S.collapsed); store('lastSync', S.lastSync); store('trip', S.trip);
+    store('items', S.items); store('checked', S.checked);
+    store('lang', S.lang); store('tab', S.tab); store('hideDone', S.hideDone); store('collapsed', S.collapsed); store('trip', S.trip);
     store('canEdit', S.canEdit); store('email', S.email); store('sheetUrl', S.sheetUrl);
   }
   try { localStorage.removeItem('sva.cfg'); } catch (e) { }   // 1.x: script URL + app key, no longer used
@@ -104,6 +103,37 @@
     onSignIn: function () { S.auth = ''; render(); sync(true); },
     onReady: function () { render(); if (!sheet.signedIn()) sheet.signIn(); }
   });
+  /* Changes wait on the phone (the outbox, shared code: offline-sync.js) and go to the sheet when there is signal.
+   * Each queued change is { id: the item's id, field, value, ts }: the sheet keeps the newest change of each field. */
+  var box = window.OfflineSync.create({
+    sheet: sheet, prefix: 'sva.',
+    body: function (changes) { return { action: 'sync', changes: changes }; },
+    canWrite: function () { return S.canEdit !== false; },   // viewers just read
+    take: takeAnswer,
+    onAccess: function (code, data) {
+      if (code === 'signin') { if (S.auth !== 'not_shared') S.auth = 'signin'; return; }
+      if (code === 'not_shared') {             // access removed (or never given): drop this phone's copy
+        S.auth = 'not_shared'; S.email = data.email || S.email;
+        S.items = []; S.checked = {}; S.canEdit = true;
+        return;
+      }
+      if (code === 'not_editor') {             // can look, not change: these changes can never be saved
+        S.canEdit = false; S.email = data.email || S.email;
+        toast(t('viewOnly').replace('{e}', S.email));
+      }
+    },
+    onStatus: function () { renderSync(); },
+    onError: function (msg, manual) { if (manual) toast(t('syncError') + ': ' + msg); },
+    onDone: function () {
+      persist();
+      closeSettingsIfSignedIn();
+      var active = document.activeElement;
+      if (!(active && active.id === 'search')) render(); else { renderSync(); renderAllList(); }
+    },
+    texts: { offline: function () { return t('offline'); } },
+    refreshEvery: 5 * 60000, visibleAfter: 0
+  });
+  function sync(manual) { return box.sync(manual); }
   function signedIn() { return sheet.signedIn() && S.auth !== 'not_shared'; }
   /** False (with a message) when this account may only look at the list. */
   function mayEdit() {
@@ -140,7 +170,7 @@
   function view() {
     var pend = {}, known = {}, extra = [], gone = {};
     S.items.forEach(function (it) { known[it.id] = 1; });
-    S.outbox.forEach(function (c) {
+    box.ops().forEach(function (c) {
       if (c.field === '_delete') { gone[c.id] = 1; return; }
       if (c.field === '_new') { if (!known[c.id]) { var n = { id: c.id }; for (var k in c.value) n[k] = c.value[k]; extra.push(n); } return; }
       (pend[c.id] = pend[c.id] || {})[c.field] = c.value;
@@ -156,27 +186,28 @@
 
   function queue(id, field, value) {
     if (!mayEdit()) { render(); return; }
-    S.outbox = S.outbox.filter(function (c) { return !(c.id === id && c.field === field); });
-    S.outbox.push({ id: id, field: field, value: value, ts: Date.now() });
-    persist(); render(); scheduleSync();
+    var ops = box.ops().filter(function (c) { return !(c.id === id && c.field === field); });
+    ops.push({ id: id, field: field, value: value, ts: Date.now() });
+    box.set(ops); persist(); render();
   }
 
   // ---------- new list (trip length) ----------
   function dailyItems() { return view().filter(function (it) { return num(it.daily) > 0; }); }
   function tripQty(it, days) { return Math.ceil(num(it.daily) * days - 1e-9); }   // round up: no half bottles
   function applyTrip(days) {
-    var ts = Date.now(), changed = 0;
+    var ts = Date.now(), changed = 0, ops = box.ops().slice();
     dailyItems().forEach(function (it) {
       var q = tripQty(it, days);
       if (String(it.qty) === String(q)) return;
-      S.outbox = S.outbox.filter(function (c) { return !(c.id === it.id && c.field === 'qty'); });
-      S.outbox.push({ id: it.id, field: 'qty', value: q, ts: ts });
+      ops = ops.filter(function (c) { return !(c.id === it.id && c.field === 'qty'); });
+      ops.push({ id: it.id, field: 'qty', value: q, ts: ts });
       changed++;
     });
+    box.set(ops);
     S.checked = {};
     S.trip = { days: days, at: ts };
     S.tab = 'shop';
-    persist(); $('#main').innerHTML = ''; render(); scheduleSync();
+    persist(); $('#main').innerHTML = ''; render();
     toast(t('tripDone').replace('{d}', days === 1 ? t('oneDay') : t('twoDays')).replace('{c}', changed));
   }
   function openTrip() {
@@ -239,7 +270,7 @@
       return;
     }
     if (!S.items.length) {
-      main.innerHTML = '<section class="card welcome"><p>' + esc(S.syncing ? t('syncing') : (S.lastError ? t('syncError') + ': ' + S.lastError : t('syncing'))) + '</p></section>';
+      main.innerHTML = '<section class="card welcome"><p>' + esc(box.syncing ? t('syncing') : (box.lastError ? t('syncError') + ': ' + box.lastError : t('syncing'))) + '</p></section>';
       return;
     }
     var fab = $('#addFab');
@@ -249,13 +280,13 @@
   }
 
   function renderSync() {
-    var b = $('#syncBtn'), n = S.outbox.length, txt, cls = '';
+    var b = $('#syncBtn'), n = box.ops().length, txt, cls = '';
     if (!signedIn()) { txt = t('signIn'); cls = 'warn'; }
-    else if (S.syncing) { txt = t('syncing'); }
-    else if (S.lastError && n) { txt = t('offline') + ' · ' + n + ' ' + t('waiting'); cls = 'warn'; }
+    else if (box.syncing) { txt = t('syncing'); }
+    else if (box.lastError && n) { txt = t('offline') + ' · ' + n + ' ' + t('waiting'); cls = 'warn'; }
     else if (n) { txt = n + ' ' + t('waiting'); cls = 'warn'; }
-    else if (S.lastError) { txt = t('offline'); cls = 'muted'; }
-    else { txt = '✓ ' + ago(S.lastSync); cls = 'ok'; }
+    else if (box.lastError) { txt = t('offline'); cls = 'muted'; }
+    else { txt = '✓ ' + ago(box.lastSync); cls = 'ok'; }
     if (S.canEdit === false && signedIn() && cls === 'ok') { txt = t('viewOnlyShort'); }   // the list is up to date; just say it can't be changed
     b.textContent = txt; b.className = 'pill ' + cls;
   }
@@ -464,11 +495,12 @@
       var nm = name(draft.orig);
       if (!window.confirm(t('delConfirm').replace('{n}', nm))) return;
       var id = draft.id;
-      var unsent = S.outbox.some(function (c) { return c.id === id && c.field === '_new'; });
-      S.outbox = S.outbox.filter(function (c) { return c.id !== id; });       // drop pending edits for it
-      if (!unsent) S.outbox.push({ id: id, field: '_delete', value: '', ts: Date.now() });   // never reached the sheet: nothing to send
+      var unsent = box.ops().some(function (c) { return c.id === id && c.field === '_new' && !box.sending(c); });
+      var ops = box.ops().filter(function (c) { return c.id !== id; });       // drop pending edits for it
+      if (!unsent) ops.push({ id: id, field: '_delete', value: '', ts: Date.now() });   // never reached the sheet: nothing to send
+      box.set(ops);
       delete S.checked[id];
-      persist(); dlg.close(); render(); scheduleSync(); toast(t('deleted') + ': ' + nm); return;
+      persist(); dlg.close(); render(); toast(t('deleted') + ': ' + nm); return;
     }
     if (b.dataset.act === 'save' && draft.isNew) {
       var clean = function (v) { return String(v == null ? '' : v).trim(); };
@@ -480,8 +512,8 @@
       var item = { eng: eng, spa: clean(draft.spa), loc: clean(draft.loc), qty: num(draft.qty), unit: clean(draft.unit),
         daily: dv === '' || isNaN(parseFloat(dv)) ? '' : parseFloat(dv),
         aisle: clean(draft.aisle), area: clean(draft.area), side: clean(draft.side), pos: clean(draft.pos), level: clean(draft.level) };
-      S.outbox.push({ id: draft.id, field: '_new', value: item, ts: Date.now() });
-      persist(); render(); scheduleSync();
+      box.add({ id: draft.id, field: '_new', value: item, ts: Date.now() });
+      persist(); render();
       dlg.close(); toast(t('added') + ': ' + (S.lang === 'es' && item.spa ? item.spa : eng)); return;
     }
     if (b.dataset.act === 'save') {
@@ -551,8 +583,8 @@
       (who ? '<p>' + esc(t('signedInAs')) + ' <b>' + esc(who) + '</b>' +
         (S.canEdit === false ? '<br><span class="meta">' + esc(t('viewOnly').replace('{e}', who)) + '</span>' : '') + '</p>'
         : '<p>' + esc(S.auth === 'not_shared' ? t('notShared').replace('{e}', S.email) : t('signInHint')) + '</p><div class="gbtn" id="gbtnSettings"></div>') +
-      '<p class="meta">' + esc(t('lastSync')) + ': ' + esc(ago(S.lastSync)) + ' · ' + esc(t('pending')) + ': ' + S.outbox.length +
-      (S.lastError ? '<br><span class="err">' + esc(t('syncError')) + ': ' + esc(S.lastError) + '</span>' : '') + '</p>' +
+      '<p class="meta">' + esc(t('lastSync')) + ': ' + esc(ago(box.lastSync)) + ' · ' + esc(t('pending')) + ': ' + box.ops().length +
+      (box.lastError ? '<br><span class="err">' + esc(t('syncError')) + ': ' + esc(box.lastError) + '</span>' : '') + '</p>' +
       '<div class="actions col">' +
       (who ? '<button type="button" class="primary" data-act="sync-now">' + esc(t('syncNow')) + '</button>' : '') +
       (S.items.length ? '<button type="button" data-act="missing">' + esc(t('missing')) + ' (' + missingItems().length + ')</button>' : '') +
@@ -575,71 +607,28 @@
       sheet.signOut(); S.auth = 'signin'; S.email = ''; S.canEdit = true; persist(); dlg.close(); render();
     }
     if (act === 'reset' && window.confirm(t('resetConfirm'))) {
-      S.items = []; S.outbox = []; S.checked = {}; S.lastSync = 0; persist(); dlg.close(); render(); sync(true);
+      S.items = []; S.checked = {}; box.clear(); box.forget(); persist(); dlg.close(); render(); sync(true);
     }
   });
   // Google sign-in finished while the settings were open
   function closeSettingsIfSignedIn() { var d = $('#settings'); if (d.open && signedIn()) d.close(); }
 
-  // ---------- sync ----------
-  function withTimeout(p, ms) {
-    return new Promise(function (resolve, reject) {
-      var timer = setTimeout(function () { reject(new Error('Timed out')); }, ms);
-      p.then(function (v) { clearTimeout(timer); resolve(v); }, function (e) { clearTimeout(timer); reject(e); });
-    });
-  }
-
-  var syncTimer = null, syncP = Promise.resolve();
-  function scheduleSync() { clearTimeout(syncTimer); syncTimer = setTimeout(sync, 1500); }
-
-  function sync(manual) {
-    if (!sheet.signedIn()) { if (S.auth !== 'not_shared') S.auth = 'signin'; renderSync(); return Promise.resolve(); }
-    if (S.syncing) return syncP.then(function () { return S.outbox.length ? sync(manual) : null; });   // wait, then send what's left
-    S.syncing = true; renderSync();
-    // editors send their queued changes (the answer has the fresh list); viewers and empty outboxes just read
-    var batch = S.canEdit === false ? [] : S.outbox.slice();
-    var again = false;
-    var req = batch.length ? sheet.write({ action: 'sync', changes: batch }) : sheet.read();
-    return (syncP = withTimeout(req, 25000).then(function (data) {
-      if (!data) throw new Error('Bad response');
-      if (!data.ok) {
-        if (data.code === 'signin') { S.auth = 'signin'; S.lastError = null; return; }
-        if (data.code === 'not_shared') {          // access removed (or never given): drop this phone's copy
-          S.auth = 'not_shared'; S.email = data.email || S.email;
-          S.items = []; S.outbox = []; S.checked = {}; S.lastSync = 0; S.lastError = null; S.canEdit = true;
-          return;
-        }
-        if (data.code === 'not_editor') {          // can look, not change: these changes can never be saved
-          S.canEdit = false; S.email = data.email || S.email; S.outbox = []; again = true;
-          toast(t('viewOnly').replace('{e}', S.email));
-          return;
-        }
-        throw new Error(data.error || 'Bad response');
-      }
-      S.auth = '';
-      if (data.user && data.user.email) S.email = data.user.email;
-      if (data.sheetUrl) S.sheetUrl = data.sheetUrl;
-      if (typeof data.canEdit === 'boolean') S.canEdit = data.canEdit; else if (batch.length) S.canEdit = true;
-      S.items = data.items || [];
-      var ids = {}; S.items.forEach(function (i) { ids[i.id] = 1; });
-      // a new item the sheet did not create (old script) stays queued, with its edits
-      var notMade = {}; batch.forEach(function (c) {
-        if ((c.field === '_new' && !ids[c.id]) || (c.field === '_delete' && ids[c.id])) notMade[c.id] = 1; });
-      S.outbox = S.outbox.filter(function (c) { return batch.indexOf(c) < 0 || notMade[c.id]; });
-      if (Object.keys(notMade).length) throw new Error(t('needUpdate'));
-      // forget checkmarks for items that no longer exist
-      Object.keys(S.checked).forEach(function (id) { if (!ids[id]) delete S.checked[id]; });
-      S.lastSync = Date.now(); S.lastError = null;
-    }).catch(function (err) {
-      S.lastError = (navigator.onLine === false) ? t('offline') : String(err && err.message || err);
-      if (manual === true && navigator.onLine !== false) toast(t('syncError') + ': ' + S.lastError);
-    }).then(function () {
-      S.syncing = false; persist();
-      closeSettingsIfSignedIn();
-      var active = document.activeElement;
-      if (!(active && active.id === 'search')) render(); else { renderSync(); renderAllList(); }
-      if (again) return sync(manual);
-    }));
+  // ---------- sync (the shared outbox `box`, set up next to the sign-in above) ----------
+  /** A good answer from the sheet (editors send their queued changes and get the fresh list back; viewers and
+   *  empty outboxes just read): its list replaces this phone's copy. */
+  function takeAnswer(data, batch) {
+    S.auth = '';
+    if (data.user && data.user.email) S.email = data.user.email;
+    if (data.sheetUrl) S.sheetUrl = data.sheetUrl;
+    if (typeof data.canEdit === 'boolean') S.canEdit = data.canEdit; else if (batch.length) S.canEdit = true;
+    S.items = data.items || [];
+    var ids = {}; S.items.forEach(function (i) { ids[i.id] = 1; });
+    // a new item the sheet did not create (old script) stays queued, with its edits
+    var notMade = {}; batch.forEach(function (c) {
+      if ((c.field === '_new' && !ids[c.id]) || (c.field === '_delete' && ids[c.id])) notMade[c.id] = 1; });
+    // forget checkmarks for items that no longer exist
+    Object.keys(S.checked).forEach(function (id) { if (!ids[id]) delete S.checked[id]; });
+    return { keep: batch.filter(function (c) { return notMade[c.id]; }), error: Object.keys(notMade).length ? t('needUpdate') : null };
   }
 
   // ---------- events ----------
@@ -689,35 +678,17 @@
     if (act === 'clear-checks' && window.confirm(t('clearConfirm'))) { S.checked = {}; persist(); render(); }
   });
 
-  window.addEventListener('online', function () { sync(); });
-  document.addEventListener('visibilitychange', function () { if (!document.hidden) sync(); });
-  setInterval(function () { if (!document.hidden) { if (S.outbox.length) sync(); else renderSync(); } }, 60000);
-  setInterval(function () { if (!document.hidden) sync(); }, 5 * 60000);
+  // syncing when the app comes back online, returns to the screen, and every few minutes: done by the shared outbox
 
   // 1.x setup links (#setup=…) are no longer needed: just tidy the address bar
   if (/setup=/.test(location.hash)) history.replaceState(null, '', location.pathname + location.search);
 
-  if ('serviceWorker' in navigator) {
-    navigator.serviceWorker.register('sw.js').catch(function () { /* app still works online */ });
-  }
-
+  window.OfflineSync.registerWorker();
   // Self-check: page and script must be the same version. If an update left them mixed, clear the cache and reload once.
-  var pageVer = document.querySelector('meta[name="app-version"]');
-  pageVer = pageVer && pageVer.content;
-  if (pageVer !== VERSION) {
-    var tried = false; try { tried = sessionStorage.getItem('sva.fix') === pageVer + '>' + VERSION; } catch (e) { }
-    if (!tried && window.caches) {
-      try { sessionStorage.setItem('sva.fix', pageVer + '>' + VERSION); } catch (e) { }
-      caches.keys().then(function (ks) {   // only SuperValue's caches: the Phoenix and Maintenance apps share this site
-        return Promise.all(ks.filter(function (k) { return k.indexOf('sva-') === 0; }).map(function (k) { return caches.delete(k); }));
-      })
-        .then(function () { location.reload(); });
-      return;
-    }
-  }
+  if (window.OfflineSync.checkVersion(VERSION, 'sva-')) return;
   if (!T.en[S.tab]) S.tab = 'shop';
 
   render();
   sync();
-  window.__sva = { S: S, sync: sync, version: VERSION };
+  window.__sva = { S: S, box: box, sync: sync, version: VERSION };
 })();

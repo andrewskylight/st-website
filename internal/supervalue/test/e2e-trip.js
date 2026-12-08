@@ -12,7 +12,7 @@ const hash = '#setup=' + Buffer.from(JSON.stringify({ url: API, key })).toString
   p.on('dialog', d => d.accept()); p.on('pageerror', e => { console.log('PAGE ERROR', e.message); fails++; });
   await p.goto(APP + hash); await p.waitForSelector('.group');
   const sheetQty = async n => { const st = await ctl(''); const h = st.grid[0]; return st.grid.find(r => r[0] === n)[h.indexOf('Cant')]; };
-  const appQty = n => p.evaluate(n => { const S = window.__sva.S; const o = {}; S.outbox.forEach(c => { if (c.field === 'qty') o[c.id] = c.value; });
+  const appQty = n => p.evaluate(n => { const S = window.__sva.S; const o = {}; window.__sva.box.ops().forEach(c => { if (c.field === 'qty') o[c.id] = c.value; });
     const it = S.items.find(i => i.eng === n); return it.id in o ? o[it.id] : it.qty; }, n);
   // check one item first, to confirm checks get cleared
   await p.locator('.item', { hasText: 'bananas' }).locator('[data-act=check]').click();

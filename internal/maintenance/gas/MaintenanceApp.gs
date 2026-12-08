@@ -59,6 +59,10 @@ var MA_COLUMNS = {
  *       progress without finishing: like 'complete', but the item stays in Current and the Log entry's
  *       descriptions are "note #item" (Desc-ENG and, if the item has one, Desc-SPA).
  * Each write answers with the new `current` too.
+ *
+ * The app saves changes on the phone first and sends them in a batch (the shared SheetAccess 'batch' action,
+ * see SHEET_APP.ops): the same reorder / add / edit / complete / progress, each with an id. A refused one
+ * carries `now` (the item as the sheet has it now) or `gone`, and the phone asks its user what to do with it.
  */
 var SHEET_APP = {
   sessionProperty: 'MA_SESSION_KEY',   // kept from before the split, so phones stay signed in
@@ -71,6 +75,19 @@ var SHEET_APP = {
     edit: function (body) { return { row: maEdit_(body), current: maReadCurrent_() }; },
     complete: function (body) { maComplete_(body); return { current: maReadCurrent_(), log: maReadLog_() }; },
     progress: function (body) { maProgress_(body); return { current: maReadCurrent_(), log: maReadLog_() }; }
+  },
+  // changes saved on the phone, sent in a batch (SheetAccess saBatch_); the answer is the fresh read
+  ops: {
+    reorder: function (op) { maReorder_(op); },
+    add: function (op) { return { shifts: [{ at: maAdd_(op), by: 1 }] }; },
+    edit: function (op) {
+      try { maEdit_(op); } catch (err) {   // someone already made the same change in the sheet: nothing left to do
+        var now = err && err.extra && err.extra.now;
+        if (!(err.code === 'changed' && now && maSameItem_(now, op.item))) throw err;
+      }
+    },
+    complete: function (op) { return { shifts: [{ at: maComplete_(op) + 1, by: -1 }] }; },
+    progress: function (op) { maProgress_(op); }
   }
 };
 
@@ -277,9 +294,15 @@ function maFindUnchanged_(row, was, cols) {
   if (!cur) throw saErr_('changed', 'The item is no longer in the sheet', { gone: true });
   var now = maCleanItem_(cur);
   MA_EDIT_FIELDS.forEach(function (f) {
-    if (cols[f] !== undefined && now[f] !== was[f]) throw saErr_('changed', 'The item was changed in the sheet');
+    if (cols[f] !== undefined && now[f] !== was[f]) throw saErr_('changed', 'The item was changed in the sheet', { now: cur });
   });
   return cur;
+}
+
+/** True when two items have the same editable values. */
+function maSameItem_(a, b) {
+  var x = maCleanItem_(a), y = maCleanItem_(b);
+  return MA_EDIT_FIELDS.every(function (f) { return x[f] === y[f]; });
 }
 
 // ---------- completing ----------
@@ -298,7 +321,7 @@ function maDoneDate_(s) {
  * Marks a Current item completed: a new row at the top of Log gets every column the two tabs share
  * (by header name, e.g. Ppl -> People) plus Date-Comp, then the item's row is deleted from Current.
  */
-function maComplete_(req) { maToLog_(req, false); }
+function maComplete_(req) { return maToLog_(req, false); }
 
 /** Progress on a Current item: like completing, but the item stays in Current. */
 function maProgress_(req) { maToLog_(req, true); }
@@ -307,6 +330,7 @@ function maProgress_(req) { maToLog_(req, true); }
  * Writes a Current item to the top of Log: every column the two tabs share (by header name, e.g. Ppl -> People)
  * plus Date-Comp. Completed (keep = false): the item's row is then deleted from Current.
  * Progress (keep = true): the row stays, and the Log descriptions are the note, if any, then #the item.
+ * Returns the item's Current row (deleted when completed).
  */
 function maToLog_(req, keep) {
   var was = maCleanItem_(req.was), done = maDoneDate_(req.date);
@@ -331,6 +355,7 @@ function maToLog_(req, keep) {
     });
     if (!keep) sh.deleteRow(cur.row);
     SpreadsheetApp.flush();
+    return cur.row;
   } finally { lock.releaseLock(); }
 }
 

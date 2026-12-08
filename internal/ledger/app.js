@@ -1,27 +1,29 @@
 /* Ledger — a phone-friendly view of the "Andrew-Cash" tab of the Andrew-Cash Google Sheet.
- * Editors can add entries, tick Done, edit and delete; every change is made in the sheet itself, the same way
- * the sheet's own script does it (see gas/LedgerApp.gs). The last copy is kept in localStorage for offline viewing.
+ * Editors can add entries, tick Done, edit and delete, with or without internet: each change is saved on the phone
+ * first (the shared outbox, ../google-sheet/offline-sync.js) and made in the sheet when there is signal, the same way
+ * the sheet's own script does it (see gas/LedgerApp.gs). A change the sheet refuses (the entry was changed there
+ * meanwhile) waits in a review list for the user to decide. The last copy is kept in localStorage for offline viewing.
  * Signing in and talking to the sheet's script is done by the shared ../google-sheet/google-sheet.js. */
 (function () {
   'use strict';
 
-  var VERSION = '1.0.1';
+  var VERSION = '1.1.0';
   var CFG = window.APP_CONFIG || {};
-  var P = 'lg.';   // localStorage prefix (google-sheet.js uses lg.gs.)
+  var P = 'lg.';   // localStorage prefix (google-sheet.js uses lg.gs.; the outbox lg.outbox, lg.review, lg.lastSync)
+  var FIRST_ROW = 3;   // a new entry goes to this sheet row (row 2 is the sheet's blank entry row)
 
   // ---------- storage ----------
   function load(k, d) { try { var v = localStorage.getItem(P + k); return v === null ? d : JSON.parse(v); } catch (e) { return d; } }
   function store(k, v) { try { if (v === null) localStorage.removeItem(P + k); else localStorage.setItem(P + k, JSON.stringify(v)); } catch (e) { /* full or blocked */ } }
 
   var S = {
-    data: load('data', null),          // { entries, canEdit, sheetUrl, tab }
-    lastSync: load('lastSync', 0),
+    data: load('data', null),          // { entries, canEdit, sheetUrl, tab } as the sheet last sent it
     tab: load('tab', 'all'),           // all | pending | accounts
     account: '',                       // account filter ('' = all)
     query: '',
     shown: 150,                        // entries drawn (more on "Show more")
-    state: 'idle',                     // idle | syncing | signin | not_shared | error
-    lastError: '', blockedEmail: '', saving: false
+    state: 'idle',                     // idle | signin | not_shared | error
+    blockedEmail: ''
   };
   if (['all', 'pending', 'accounts'].indexOf(S.tab) < 0) S.tab = 'all';
 
@@ -41,6 +43,7 @@
     return (n < 0 ? '−' : sign && n > 0 ? '+' : '') + '$' + s;
   }
   function amountOf(e) { return num(e['in']) - num(e.out); }      // + in, − out
+  function counted(e) { return e && e.done ? amountOf(e) : 0; }   // what it adds to the balance
   function today() { var d = new Date(); return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); }
   function pad(n) { return (n < 10 ? '0' : '') + n; }
   function parseYmd(s) { var m = String(s || '').match(/^(\d{4})-(\d{2})-(\d{2})$/); return m ? new Date(+m[1], m[2] - 1, +m[3]) : null; }
@@ -61,8 +64,62 @@
     var m = Math.round(s / 60); if (m < 60) return m + ' min ago';
     return fmtTime(ts);
   }
-  function entries() { return (S.data && S.data.entries) || []; }
   function canEdit() { return !!(S.data && S.data.canEdit); }
+  function wasOf(e) { return { date: e.date, account: e.account, notes: e.notes, out: e.out, 'in': e['in'], done: !!e.done }; }
+  /** The values that name an entry (as the script's lgKey_). */
+  function keyOf(e) {
+    var n = function (v) { return v === '' || v == null ? '' : Math.round(num(v) * 100) / 100; };
+    return JSON.stringify([String(e.date || ''), String(e.account || '').trim(), String(e.notes || '').trim(), n(e.out), n(e['in']), !!e.done]);
+  }
+  function summary(e) { return e ? [fmtDay(e.date), e.account || '—', money(amountOf(e), true) + (e.done ? '' : ' (pending)'), e.notes].filter(Boolean).join(' · ') : ''; }
+
+  // ---------- the list: the sheet's copy with this phone's unsent changes on top ----------
+  /** In list (the sheet's entries), the one an op means: same row and values, else the only one with those values. */
+  function findIn(list, row, was) {
+    var key = keyOf(was), hit = null;
+    list.forEach(function (e) { if (!hit && e.row === row && !e._add && keyOf(e) === key) hit = e; });
+    if (!hit) {
+      var same = list.filter(function (e) { return !e._add && keyOf(e) === key; });
+      if (same.length === 1) hit = same[0];
+    }
+    return hit;
+  }
+  /** Every entry, newest first, as it will be once the queued changes are made. Each has `shown` (its running
+   *  balance with those changes); changed ones have _op (the op that changed them last) and _was (the sheet's values). */
+  var viewCache = null;
+  function entries() {
+    if (viewCache) return viewCache;
+    var list = ((S.data && S.data.entries) || []).map(function (e) { return Object.assign({}, e); });
+    box.ops().forEach(function (op) {
+      if (op.action === 'add') {
+        var at = list.length && list[0].draft ? 1 : 0;   // under the unfinished row 2, if any
+        list.splice(at, 0, Object.assign({ row: 'n' + op.id, balance: '', _add: op.id, _op: op }, op.entry));
+        return;
+      }
+      // a change of an entry added on this phone: that entry, or once the sheet has it, the entry with its values
+      var e = (op.added && list.filter(function (x) { return x._add === op.added; })[0]) || findIn(list, op.row, op.was);
+      if (!e) return;
+      if (!e._was) e._was = wasOf(e);
+      e._op = op;
+      if (op.action === 'edit') Object.assign(e, op.entry);
+      else e._gone = true;
+    });
+    // running balances, from the oldest up: the sheet's own, moved by every queued change at or below
+    var delta = 0, below = null;
+    for (var i = list.length - 1; i >= 0; i--) {
+      var x = list[i];
+      if (x.draft) continue;
+      if (x._add) { delta += counted(x); x.shown = (below === null ? 0 : below) + counted(x); }
+      else {
+        if (x._was) delta += (x._gone ? 0 : counted(x)) - counted(x._was);
+        x.shown = num(x.balance) + delta;
+      }
+      if (!x._gone) below = x.shown;
+    }
+    viewCache = list.filter(function (e) { return !e._gone; });
+    return viewCache;
+  }
+  function changed() { viewCache = null; }
 
   /** Accounts in use, most used first: [{ name, n, net, pendingNet, last }] */
   function accounts() {
@@ -108,7 +165,7 @@
           '<p>Use the Google account the Andrew-Cash sheet is shared with.</p><div id="gbtn"></div></div>';
         renderButton();
       } else if (!online()) main.innerHTML = '<p class="msg">No internet and no saved copy yet. Open the app once with internet.</p>';
-      else main.innerHTML = '<p class="msg">' + esc(S.state === 'error' ? 'Could not load: ' + S.lastError : 'Loading…') + '</p>';
+      else main.innerHTML = '<p class="msg">' + esc(S.state === 'error' ? 'Could not load: ' + box.lastError : 'Loading…') + '</p>';
       return;
     }
 
@@ -119,7 +176,10 @@
     });
 
     var html = '';
-    if (S.state === 'signin') html += '<div class="banner"><span>Sign in to update · copy from ' + esc(fmtTime(S.lastSync)) + '</span><div id="gbtn"></div></div>';
+    if (S.state === 'signin') html += '<div class="banner"><span>Sign in to update · copy from ' + esc(fmtTime(box.lastSync)) + '</span><div id="gbtn"></div></div>';
+    var nRev = box.review().length;
+    if (nRev) html += '<div class="banner warn"><span>' + nRev + ' change' + (nRev === 1 ? ' was' : 's were') +
+      ' not made: the sheet was changed meanwhile.</span><button type="button" class="btn small primary" data-act="review">Review</button></div>';
     var draft = entries().filter(function (e) { return e.draft; })[0];
     if (draft) html += '<div class="banner warn"><span>Row 2 of the sheet has an unfinished entry (' + esc([draft.account, draft.notes].filter(Boolean).join(' · ') || 'no account') +
       '). New entries can be added once it is finished or cleared.</span>' + (canEdit() ? '<button type="button" class="btn small" data-act="open" data-row="2">Open</button>' : '') + '</div>';
@@ -131,7 +191,7 @@
 
   function renderSummary() {
     var es = entries().filter(function (e) { return !e.draft; });
-    var top = es[0], bal = top ? num(top.balance) : 0;
+    var top = es[0], bal = top ? top.shown : 0;
     var pend = es.filter(function (e) { return !e.done; });
     var pendNet = pend.reduce(function (s, e) { return s + amountOf(e); }, 0);
     var h = '<div class="bal"><span class="lbl">Balance</span><span class="big">' + esc(money(bal)) + '</span></div>';
@@ -152,14 +212,15 @@
   function entryHtml(e) {
     var amt = amountOf(e), cls = amt > 0 ? 'in' : amt < 0 ? 'out' : 'zero';
     var ed = canEdit();
-    return '<li class="entry' + (e.done ? '' : ' pending') + (e.draft ? ' draft' : '') + '" data-row="' + e.row + '">' +
-      (ed && !e.draft ? '<button type="button" class="done' + (e.done ? ' on' : '') + '" data-act="done" data-row="' + e.row + '" aria-label="' +
+    var unsent = e._op ? ' <i class="dot" title="Not in the sheet yet"></i>' : '';
+    return '<li class="entry' + (e.done ? '' : ' pending') + (e.draft ? ' draft' : '') + (e._op ? ' unsent' : '') + '" data-row="' + esc(e.row) + '">' +
+      (ed && !e.draft ? '<button type="button" class="done' + (e.done ? ' on' : '') + '" data-act="done" data-row="' + esc(e.row) + '" aria-label="' +
         (e.done ? 'Done. Tap to mark pending' : 'Pending. Tap to mark done') + '" aria-pressed="' + e.done + '">' + '</button>'
         : '<span class="done ro' + (e.done ? ' on' : '') + '" aria-label="' + (e.done ? 'Done' : 'Pending') + '">' + '</span>') +
-      '<div class="body"' + (ed ? ' data-act="open" data-row="' + e.row + '" role="button" tabindex="0"' : '') + '>' +
-        '<div class="l1"><span class="acc">' + esc(e.account || '—') + '</span><span class="amt ' + cls + '">' + (amt ? esc(money(amt, true)) : '$0') + '</span></div>' +
+      '<div class="body"' + (ed ? ' data-act="open" data-row="' + esc(e.row) + '" role="button" tabindex="0"' : '') + '>' +
+        '<div class="l1"><span class="acc">' + esc(e.account || '—') + unsent + '</span><span class="amt ' + cls + '">' + (amt ? esc(money(amt, true)) : '$0') + '</span></div>' +
         '<div class="l2"><span class="notes">' + esc(e.notes) + (e.done ? '' : (e.notes ? ' · ' : '') + '<em>pending</em>') + '</span>' +
-        (e.balance !== '' && !e.draft ? '<span class="run">' + esc(money(e.balance)) + '</span>' : '') + '</div>' +
+        (!e.draft && (e._op || e.balance !== '') ? '<span class="run">' + esc(money(e.shown)) + '</span>' : '') + '</div>' +
       '</div></li>';
   }
 
@@ -198,27 +259,29 @@
   }
 
   function renderSync() {
-    var b = $('#syncBtn'), txt = '', cls = 'pill';
-    if (S.saving) { txt = 'Saving…'; cls += ' busy'; }
-    else if (S.state === 'syncing') { txt = 'Updating…'; cls += ' busy'; }
+    var b = $('#syncBtn'), txt = '', cls = 'pill', n = box.ops().length;
+    if (box.syncing) { txt = n ? 'Saving…' : 'Updating…'; cls += ' busy'; }
     else if (!S.data) txt = '';
-    else if (!online()) { txt = 'Offline · ' + fmtTime(S.lastSync); cls += ' warn'; }
-    else if (S.state === 'error') { txt = 'Could not update · ' + ago(S.lastSync); cls += ' warn'; }
-    else txt = 'Updated ' + ago(S.lastSync);
-    if (S.data && !canEdit() && txt && !S.saving) txt += ' · view only';
+    else if (n) { txt = (!online() ? 'Offline · ' : box.lastError ? 'Could not save · ' : '') + n + ' waiting'; cls += ' warn'; }
+    else if (!online()) { txt = 'Offline · ' + fmtTime(box.lastSync); cls += ' warn'; }
+    else if (S.state === 'error') { txt = 'Could not update · ' + ago(box.lastSync); cls += ' warn'; }
+    else txt = 'Updated ' + ago(box.lastSync);
+    if (S.data && !canEdit() && txt && !box.syncing) txt += ' · view only';
     b.textContent = txt; b.className = cls; b.hidden = !txt;
   }
 
   function renderAccount() {
-    var who = sheet.email(), d = S.data || {};
+    var who = sheet.email(), d = S.data || {}, n = box.ops().length;
     $('#acct').innerHTML = '<form method="dialog" class="sheet">' +
       (who ? '<p class="meta">Signed in as</p><p><strong>' + esc(who) + '</strong>' + (S.data && !canEdit() ? ' (view only)' : '') + '</p>' : '') +
+      (n ? '<p class="meta">' + n + ' change' + (n === 1 ? '' : 's') + ' waiting to be saved to the sheet' +
+        (box.lastError ? ' · ' + esc(box.lastError) : '') + '</p>' : '') +
       '<div class="actions">' +
-      '<button type="button" class="btn primary" data-act="refresh">Refresh now</button>' +
+      '<button type="button" class="btn primary" data-act="refresh">' + (n ? 'Save and refresh now' : 'Refresh now') + '</button>' +
       (d.sheetUrl ? '<a class="btn" target="_blank" rel="noopener" href="' + esc(d.sheetUrl) + '">Open the sheet</a>' : '') +
       (who ? '<button type="button" class="btn" data-act="signout">Sign out</button>' : '') +
       '<button type="button" class="btn" data-act="close">Close</button></div>' +
-      '<p class="meta">Tab: ' + esc(d.tab || 'Andrew-Cash') + ' · Updated: ' + esc(S.lastSync ? fmtTime(S.lastSync) : 'not yet') + ' · Version ' + VERSION + '</p></form>';
+      '<p class="meta">Tab: ' + esc(d.tab || 'Andrew-Cash') + ' · Updated: ' + esc(box.lastSync ? fmtTime(box.lastSync) : 'not yet') + ' · Version ' + VERSION + '</p></form>';
   }
 
   // ---------- Google sign-in and the sheet's script (shared module) ----------
@@ -229,82 +292,101 @@
   });
   function signedIn() { return sheet.signedIn(); }
   function renderButton() { sheet.renderButton($('#gbtn'), { lang: 'en' }); }
+
+  // ---------- the outbox: changes saved here first, sent to the sheet when there is signal ----------
+  var box = OfflineSync.create({
+    sheet: sheet, prefix: P,
+    canWrite: function () { return !S.data || S.data.canEdit !== false; },
+    take: function (res) {
+      var canEd = res.canEdit === undefined ? canEdit() : !!res.canEdit;   // write answers don't repeat canEdit
+      S.data = { entries: res.entries || [], canEdit: canEd, sheetUrl: res.sheetUrl || (S.data && S.data.sheetUrl) || '', tab: res.tab || '' };
+      S.state = 'idle';
+      store('data', S.data); changed();
+    },
+    onAccess: function (code, res) {
+      if (code === 'signin') { S.state = 'signin'; sheet.signIn(); }
+      else if (code === 'not_shared') {          // access removed: drop the copy
+        S.state = 'not_shared'; S.blockedEmail = res.email || '';
+        S.data = null; store('data', null);
+      } else if (code === 'not_editor') {
+        if (S.data) { S.data.canEdit = false; store('data', S.data); }
+        toast('You can view the sheet but not edit it. Changes not saved were dropped.');
+      }
+      changed();
+    },
+    onStatus: function () { changed(); renderSync(); },
+    onError: function (msg, manual) { if (!S.data || manual) S.state = 'error'; if (manual) toast('Could not reach the sheet: ' + msg); },
+    onDone: function (manual) {
+      if (S.state === 'error' && !box.lastError) S.state = 'idle';
+      var before = review.count; review.count = box.review().length;
+      if (review.count > before) toast(review.count - before === 1 ? 'A change needs your review' : (review.count - before) + ' changes need your review');
+      else if (manual && !box.lastError && S.state === 'idle') toast('Updated');
+      changed(); render(); review.dlg.redraw();
+    },
+    texts: { offline: 'Offline', outdated: 'The sheet script needs updating (deploy gas/ again)' },
+    refreshEvery: 5 * 60000, visibleAfter: 60000
+  });
+  function refresh(manual) {
+    if (!CFG.scriptUrl) { render(); return Promise.resolve(); }
+    if (!signedIn()) { S.state = 'signin'; render(); sheet.signIn(); return Promise.resolve(); }
+    return box.sync(manual);
+  }
   function signOut() {
+    var n = box.ops().length + box.review().length;
+    if (n && !window.confirm(n + ' change' + (n === 1 ? ' is' : 's are') + ' not in the sheet yet and will be lost. Sign out anyway?')) return false;
     sheet.signOut();
-    S.data = null; S.lastSync = 0; S.state = 'signin'; store('data', null); store('lastSync', 0);   // money: don't leave a copy behind
-    render();
+    box.clear(); box.forget();
+    S.data = null; S.state = 'signin'; store('data', null);   // money: don't leave a copy behind
+    changed(); render();
+    return true;
   }
 
-  // ---------- loading ----------
-  var inflight = null;
-  function take(res) {
-    var canEd = res.canEdit === undefined ? canEdit() : !!res.canEdit;   // write answers don't repeat canEdit
-    S.data = { entries: res.entries || [], canEdit: canEd, sheetUrl: res.sheetUrl || (S.data && S.data.sheetUrl) || '', tab: res.tab || '' };
-    S.lastSync = Date.now(); S.state = 'idle'; S.lastError = '';
-    store('data', S.data); store('lastSync', S.lastSync);
-  }
-  function refresh(force) {
-    if (!CFG.scriptUrl) { render(); return null; }
-    if (inflight) return inflight;
-    if (!online()) { render(); return null; }
-    if (!signedIn()) { S.state = 'signin'; render(); sheet.signIn(); return null; }
-    S.state = 'syncing'; renderSync();
-    inflight = sheet.read()
-      .then(function (res) {
-        if (res.ok) { take(res); if (force) toast('Updated'); }
-        else if (res.code === 'not_shared') {
-          S.state = 'not_shared'; S.blockedEmail = res.email || '';
-          S.data = null; S.lastSync = 0; store('data', null); store('lastSync', 0);   // access removed: drop the copy
-        } else if (res.code === 'signin') { S.state = 'signin'; sheet.signIn(); }
-        else { S.state = 'error'; S.lastError = res.error || 'error'; }
-      })
-      .catch(function (e) { S.state = online() ? 'error' : 'idle'; S.lastError = String(e && e.message || e); })
-      .then(function () { inflight = null; render(); });
-    return inflight;
-  }
+  // ---------- making a change ----------
+  function findEntry(row) { return entries().filter(function (e) { return String(e.row) === String(row); })[0]; }
+  function sameOp(a, b) { return a && b && a.id === b.id; }
 
-  /** Sends one change to the sheet. The answer carries the whole fresh list. Resolves to null or an error message. */
-  function save(body) {
-    if (!online()) return Promise.resolve('Changes need internet.');
-    if (!signedIn()) { refresh(); return Promise.resolve('Sign in again, then retry.'); }
-    S.saving = true; renderSync();
-    return sheet.write(body).then(function (res) {
-      if (res.ok) { take(res); return null; }
-      if (res.code === 'changed') { refresh(); return 'This entry was changed in the sheet meanwhile. The list is updated: check it and try again.'; }
-      if (res.code === 'not_editor') { if (S.data) { S.data.canEdit = false; store('data', S.data); } return 'You can view the sheet but not edit it.'; }
-      if (res.code === 'busy') { refresh(); return res.error; }
-      if (res.code === 'not_shared' || res.code === 'signin') { refresh(); return 'Sign in again, then retry.'; }
-      return res.error || 'Could not save. Try again.';
-    }).catch(function () { return 'Could not reach the sheet. Try again.'; })
-      .then(function (err) { S.saving = false; render(); return err; });
+  /** Queues an edit (entry = the new values) or a delete (entry = null) of e, merged with its unsent change if any. */
+  function change(e, entry) {
+    var ops = box.ops().slice(), op = e._op, i = op ? ops.findIndex(function (x) { return sameOp(x, op); }) : -1;
+    var waiting = i >= 0 && !box.sending(op);
+    if (e._add) {                                   // a new entry not in the sheet yet
+      if (waiting && op.action === 'add') {
+        if (entry) ops[i] = Object.assign({}, op, { entry: entry }); else ops.splice(i, 1);
+        box.set(ops); return;
+      }
+      if (waiting) {                                // its later change, still waiting: replace it
+        ops[i] = Object.assign({}, op, { action: entry ? 'edit' : 'delete', entry: entry || undefined, id: OfflineSync.uid() });
+        box.set(ops); return;
+      }
+      box.add({ action: entry ? 'edit' : 'delete', row: FIRST_ROW, added: e._add, was: wasOf(e), entry: entry || undefined });
+      return;
+    }
+    if (waiting) {                                  // an unsent change of a sheet entry: one change from the sheet's values
+      ops[i] = { action: entry ? 'edit' : 'delete', row: op.row, was: op.was, entry: entry || undefined, id: OfflineSync.uid(), ts: Date.now() };
+      box.set(ops); return;
+    }
+    box.add({ action: entry ? 'edit' : 'delete', row: e.row, was: wasOf(e), entry: entry || undefined });
   }
-
-  function findEntry(row) { return entries().filter(function (e) { return e.row === row; })[0]; }
-  function wasOf(e) { return { date: e.date, account: e.account, notes: e.notes, out: e.out, 'in': e['in'], done: e.done }; }
 
   // ---------- Done toggle ----------
-  function toggleDone(row, btn) {
-    var e = findEntry(row); if (!e || S.saving) return;
-    if (!online()) { toast('Changes need internet.'); return; }
-    var was = wasOf(e), entry = Object.assign({}, was, { done: !e.done });
-    e.done = !e.done; render();                                    // show it at once; the sheet's answer replaces it
-    save({ action: 'edit', row: row, was: was, entry: entry }).then(function (err) {
-      if (err) { toast(err); if (findEntry(row) === e) { e.done = was.done; render(); } }
-      else toast(entry.done ? 'Marked done' : 'Marked pending');
-    });
+  function toggleDone(row) {
+    var e = findEntry(row); if (!e || !canEdit()) return;
+    var entry = Object.assign(wasOf(e), { done: !e.done });
+    change(e, entry);
+    render();
+    toast(entry.done ? 'Marked done' : 'Marked pending');
   }
 
   // ---------- add / edit form ----------
-  var dlg = $('#edit'), E = null;   // { row, was } — row 0 = new entry
+  var dlg = $('#edit'), E = null;   // { row } — row 0 = new entry
   function openEditor(row) {
     if (!canEdit()) return;
-    if (!online()) { toast('Adding and editing need internet.'); return; }
     var e = row ? findEntry(row) : null;
     if (row && !e) return;
     var dir = e ? (num(e.out) > 0 ? 'out' : 'in') : load('dir', 'out');
     var amt = e ? (num(e.out) || num(e['in']) || '') : '';
     var done = e ? !!e.done : load('newDone', true);
-    E = { row: row || 0, was: e ? wasOf(e) : null };
+    E = { row: row || 0 };
     var recent = accounts().slice(0, 8);
     dlg.innerHTML = '<form class="sheet editf" novalidate>' +
       '<h2>' + (e ? (e.draft ? 'Unfinished entry (row 2)' : 'Edit entry') : 'New entry') + '</h2>' +
@@ -328,13 +410,13 @@
     if (!e) dlg.querySelector('[name=amount]').focus();
   }
   function formError(msg) { var p = dlg.querySelector('.err'); if (p) { p.textContent = msg || ''; p.hidden = !msg; } }
-  function busy(on) { dlg.querySelectorAll('button').forEach(function (b) { b.disabled = on; }); }
+  function savedToast(what) { toast(what + (online() ? '' : ' · saved on this phone until there is internet')); }
 
   dlg.addEventListener('close', function () { E = null; });
   dlg.addEventListener('input', function () { formError(''); });
   dlg.addEventListener('submit', function (ev) {
     ev.preventDefault();
-    if (!E || E.draftOnly || S.saving) return;
+    if (!E || E.draftOnly) return;
     var f = ev.target;
     var raw = f.amount.value.replace(/[$,\s]/g, '');
     var amount = raw === '' ? 0 : Number(raw);
@@ -345,31 +427,63 @@
     var dir = f.dir.value;
     var entry = { date: f.date.value, account: account, notes: f.notes.value.trim(), out: dir === 'out' && amount ? amount : '',
       'in': dir === 'in' && amount ? amount : '', done: f.done.checked };
-    var body = E.row ? { action: 'edit', row: E.row, was: E.was, entry: entry } : { action: 'add', entry: entry };
-    if (!E.row) { store('dir', dir); store('newDone', entry.done); }
-    busy(true); formError('');
-    save(body).then(function (err) {
-      busy(false);
-      if (err) { formError(err); return; }
-      var added = !body.row; dlg.close();
-      toast(added ? 'Added to the sheet' : 'Saved to the sheet');
-      if (added) { S.tab = S.tab === 'accounts' ? 'all' : S.tab; window.scrollTo(0, 0); render(); }
-    });
+    if (E.row) {
+      var e = findEntry(E.row);
+      if (!e) { formError('This entry is no longer in the list. Close this and open it again.'); return; }
+      change(e, entry);
+      dlg.close(); savedToast('Saved'); render();
+      return;
+    }
+    store('dir', dir); store('newDone', entry.done);
+    box.add({ action: 'add', entry: entry });
+    dlg.close(); savedToast('Added');
+    S.tab = S.tab === 'accounts' ? 'all' : S.tab; window.scrollTo(0, 0); render();
   });
 
   function deleteEntry() {
-    if (!E || !E.row || S.saving) return;
-    var e = findEntry(E.row);
-    var what = e ? [fmtDay(e.date), e.account, money(amountOf(e), true)].join(' · ') : '';
-    if (!window.confirm((E.draftOnly ? 'Clear the unfinished entry in row 2?' : 'Delete this entry from the sheet?') + '\n' + what)) return;
+    if (!E || !E.row) return;
+    var e = findEntry(E.row); if (!e) return;
+    if (!window.confirm((E.draftOnly ? 'Clear the unfinished entry in row 2?' : 'Delete this entry from the sheet?') + '\n' + summary(e))) return;
     var draftOnly = !!E.draftOnly;
-    busy(true);
-    save({ action: 'delete', row: E.row, was: E.was }).then(function (err) {
-      busy(false);
-      if (err) { formError(err); return; }
-      dlg.close(); toast(draftOnly ? 'Row 2 cleared' : 'Deleted from the sheet');
-    });
+    change(e, null);
+    dlg.close(); savedToast(draftOnly ? 'Row 2 cleared' : 'Deleted'); render();
   }
+
+  // ---------- changes the sheet refused: the user decides ----------
+  var review = { count: box.review().length };
+  /** Each field the user changed keeps their value; the others take the sheet's new one. */
+  function mergeInto(now, was, mine) {
+    var out = wasOf(now);
+    ['date', 'account', 'notes', 'out', 'in', 'done'].forEach(function (f) {
+      if (String(mine[f] == null ? '' : mine[f]) !== String(was[f] == null ? '' : was[f])) out[f] = mine[f];
+    });
+    if (num(out.out) && num(out['in'])) { if (num(mine.out)) out['in'] = ''; else out.out = ''; }   // never both
+    return out;
+  }
+  review.dlg = OfflineSync.reviewDialog(box, {
+    title: 'Changes to review', close: 'Close',
+    hint: 'The sheet was changed while these were waiting on this phone, so they were not made. Choose what to do with each.',
+    describe: function (r) {
+      var op = r.op;
+      var what = op.action === 'add' ? 'New entry' : op.action === 'edit' ? 'Edit' : 'Delete';
+      return {
+        what: what,
+        mine: op.action === 'add' ? summary(op.entry) : op.action === 'edit' ? 'Was: ' + summary(op.was) + '\nYours: ' + summary(op.entry) : summary(op.was),
+        reason: r.code === 'changed' ? (r.now ? 'Someone changed this entry in the sheet meanwhile.' : 'This entry is no longer in the sheet.') : r.error,
+        now: r.now ? 'The sheet has now: ' + summary(r.now) : ''
+      };
+    },
+    choices: function (r) {
+      var op = r.op, now = r.now;
+      if (op.action === 'add') return [{ label: 'Try again', primary: true, op: { action: 'add', entry: op.entry } }, { label: 'Discard' }];
+      if (!now) return [{ label: 'Discard', primary: true }];
+      if (op.action === 'edit') return [
+        { label: 'Apply my change to it', primary: true, op: { action: 'edit', row: now.row, was: wasOf(now), entry: mergeInto(now, op.was, op.entry) } },
+        { label: 'Keep the sheet\'s' }];
+      return [{ label: 'Delete it anyway', primary: true, op: { action: 'delete', row: now.row, was: wasOf(now) } }, { label: 'Keep it' }];
+    },
+    onChange: function () { review.count = box.review().length; changed(); render(); }
+  });
 
   // ---------- events ----------
   document.addEventListener('click', function (ev) {
@@ -377,34 +491,33 @@
     if (t && !t.closest('dialog')) { S.tab = t.dataset.tab; S.shown = 150; store('tab', S.tab); render(); window.scrollTo(0, 0); return; }
     var a = ev.target.closest('[data-act]'); if (!a) return;
     var act = a.dataset.act;
-    if (act === 'done') toggleDone(Number(a.dataset.row), a);
-    else if (act === 'open') openEditor(Number(a.dataset.row));
+    if (act === 'done') toggleDone(a.dataset.row);
+    else if (act === 'open') openEditor(a.dataset.row);
     else if (act === 'add') openEditor(0);
     else if (act === 'edit-cancel') dlg.close();
     else if (act === 'delete') deleteEntry();
+    else if (act === 'review') review.dlg.open();
     else if (act === 'acc') { var inp = dlg.querySelector('[name=account]'); inp.value = a.dataset.acc; dlg.querySelector('[name=notes]').focus(); }
     else if (act === 'pick') { S.account = a.dataset.acc; S.tab = 'all'; store('tab', S.tab); render(); window.scrollTo(0, 0); }
     else if (act === 'more') { S.shown += 300; render(); }
-    else if (act === 'switch') { signOut(); sheet.signIn(); }
+    else if (act === 'switch') { if (signOut()) sheet.signIn(); }
     else if (act === 'refresh') { $('#acct').close(); refresh(true); }
     else if (act === 'signout') { $('#acct').close(); signOut(); }
     else if (act === 'close') $('#acct').close();
   });
   document.addEventListener('keydown', function (ev) {
-    if ((ev.key === 'Enter' || ev.key === ' ') && ev.target.matches('.body[data-act=open]')) { ev.preventDefault(); openEditor(Number(ev.target.dataset.row)); }
+    if ((ev.key === 'Enter' || ev.key === ' ') && ev.target.matches('.body[data-act=open]')) { ev.preventDefault(); openEditor(ev.target.dataset.row); }
   });
   $('#acctBtn').addEventListener('click', function () { renderAccount(); $('#acct').showModal(); });
   $('#syncBtn').addEventListener('click', function () { refresh(true); });
   $('#search').addEventListener('input', function () { S.query = this.value.trim(); S.shown = 150; render(); });
   $('#accountSel').addEventListener('change', function () { S.account = this.value; S.shown = 150; if (S.tab === 'accounts') S.tab = 'all'; render(); });
-  window.addEventListener('online', function () { refresh(); });
-  window.addEventListener('offline', render);
-  document.addEventListener('visibilitychange', function () {
-    if (document.visibilityState === 'visible' && Date.now() - S.lastSync > 60000) refresh();
-  });
+  window.addEventListener('offline', render);   // coming back online, the outbox syncs by itself
 
-  if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(function () {});
+  OfflineSync.registerWorker();
+  if (OfflineSync.checkVersion(VERSION, 'lg-')) return;
 
   render();
   if (S.data || signedIn()) refresh();
+  window.__lg = { S: S, box: box, refresh: refresh, entries: entries, version: VERSION };
 })();

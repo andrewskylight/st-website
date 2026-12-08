@@ -53,7 +53,7 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); 
      row[h.indexOf('Cant') + 1] === 'carton' && String(c('SV-Isle')) === '4' && c('Loc-R/L') === 'R',
      'sheet row values: ' + [c('SPA'), c('Boat Location'), c('Cant'), row[h.indexOf('Cant') + 1], c('Daily Value'), c('SV-Isle'), c('Loc-R/L')].join(' / '));
   ok(st.grid.length - 1 === 82 && !!c('App ID'), 'now 82 items, new row has an App ID');
-  ok(await p.evaluate(() => window.__sva.S.outbox.length) === 0, 'nothing left waiting');
+  ok(await p.evaluate(() => window.__sva.box.ops().length) === 0, 'nothing left waiting');
   await p.click('[data-lang=es]'); await p.click('[data-tab=compile]');
   ok(await p.locator('.group.loc .item', { hasText: 'leche de avena' }).count() === 1, 'Spanish name shown in ES');
   ok((await p.textContent('#addFab')).includes('Agregar artículo'), 'Spanish button');

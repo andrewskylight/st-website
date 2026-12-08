@@ -11,7 +11,11 @@ It reads and writes the **Andrew-Cash** tab of the Andrew-Cash sheet through the
 - Lists the entries newest first, grouped by day, with the running balance. Search, filter by account, a
   **Pending** tab and an **Accounts** tab (net of Done entries per account, tap one to see its entries).
 - Owner and editors: **+** adds an entry, the box on the left ticks Done, tapping an entry edits or deletes it.
-- Offline it shows the last copy. Changes need internet. Signing out removes the copy from the phone.
+- Offline it shows the last copy, and adding, editing, deleting and ticking Done still work: each change shows at
+  once with a small orange dot ("Offline · N waiting") and is sent by itself when there is signal, even after the app
+  was closed. Signing out removes the copy from the phone (it asks first if changes are still waiting).
+- A change the sheet refuses (that entry was changed or deleted in the sheet meanwhile) is kept for review: an orange
+  banner opens a list where each one can be applied anyway or discarded. Nothing is written until you decide.
 
 ## How it stays compatible with the sheet's own script
 
@@ -22,7 +26,7 @@ Balance = `=if(G3=TRUE,F4+E3-D3,F4)`.
   (Shared.gs), exactly what `handleEdit` does when you type a date into row 2. (Script edits do not fire `handleEdit`,
   so the app calls it itself.) If row 2 already has something typed in it, the app refuses to add and says so.
 - **Edit / Done**: only the changed cells are written. If the row was changed in the sheet since the app loaded it,
-  the change is refused and the app reloads.
+  the change is not made and goes to the review list (above).
 - **Delete**: deletes the row and rewrites the Balance formula of the row above so it points at the row below.
 - Columns are found by header name (Date, Account, Notes, Dr-OUT↑, Cr-IN↓, Balance, Done).
 - `deploy.js` replaces only `SheetAccess` and `LedgerApp` in the script project. Everything else there
@@ -45,7 +49,7 @@ To sign out every phone, run `lgSignOutEveryone` in the Apps Script editor.
    external service"). The log lists who can use the app.
 3. **Deploy.** **Deploy → New deployment → Web app**, Execute as **Me**, Who has access **Anyone** → copy the URL
    ending in `/exec` into `scriptUrl` in `config.js`. "Anyone" is right: the Share list is the access control.
-4. Upload `internal/ledger/` and `internal/google-sheet/google-sheet.js` to the site.
+4. Upload `internal/ledger/` and `internal/google-sheet/` (`google-sheet.js`, `offline-sync.js`, `app-sw.js`) to the site.
 5. From `internal/ledger/gas/`: `node deploy.js --dry-run` should list both files as up to date.
 
 Later script changes: `node deploy.js` (keeps the same URL). `node deploy.js status` / `rollback <n>` as for Maintenance.

@@ -1,7 +1,8 @@
 # Maintenance app: setup (about 15 minutes, once)
 
 The app shows the **Maintenance** Google Sheet on any phone or computer, in English or Spanish.
-It works offline from the last copy it downloaded. Editors can add, edit and reorder items in the
+It works offline from the last copy it downloaded, and editors' changes are saved on the phone until there
+is signal (see "Offline" below). Editors can add, edit and reorder items in the
 Current Items tab; everything else (section titles, the Log, deleting) is still done in the sheet.
 
 **Who can use it:** exactly the people the sheet is shared with (owner, editors, commenters, viewers).
@@ -69,21 +70,24 @@ Commit and push. After a minute the app is at <https://sailtomorrow.com/internal
   formatting), so the sheet and every phone show the new order. Viewers and commenters don't get the button.
   Items marked Parts? = y always stay at the bottom of their section, so they can only be reordered among
   themselves; the first reorder of a section also moves those rows to the bottom in the sheet.
-  If someone changed that section in the sheet since the phone last refreshed, nothing is moved: the app
-  says so and shows the latest list. Reordering needs internet.
+  If someone changed that section in the sheet since the phone last refreshed, nothing is moved: the move
+  goes to the review list (see "Offline" below).
 - **Adding and editing:** editors also see **+ Add** on the Current Items tab and a ✎ pencil on each item.
   The form has the section (new items only), Desc-ENG and Desc-SPA (either one is enough, not both empty), System, Component, Location,
   People and Needs parts. A new item becomes a new row at the end of its section, with today's Date-Add.
   An edit changes only the cells that were changed. If someone changed that item in the sheet since the
-  phone last refreshed, nothing is written: the form keeps what was typed, picks up the other changes,
-  and asks to save again. Adding and editing need internet. After updating, redeploy the script
-  (`node deploy.js` in `gas/`), or the app's Save will fail with "Could not save".
+  phone last refreshed, nothing is written: the edit goes to the review list (see "Offline" below).
 - **Marking completed:** editors also see a ✓ on each Current item. It asks for the day it was done,
   set to today; pick another day if it was done earlier (future days are refused). The item's row then moves
   to the top of the Log tab (row 2), copying every column the two tabs share by header name (Ppl → People)
   and filling Date-Comp, and is deleted from Current. If someone changed that item in the sheet since the
-  phone last refreshed, nothing moves: the app shows the latest list and asks to try again. Needs internet
-  and the redeployed script (`node deploy.js` in `gas/`).
+  phone last refreshed, nothing moves: it goes to the review list.
+- **Offline:** adding, editing, reordering, completing and progress notes all work without signal. The change
+  shows at once with a small orange dot, the top pill says "Offline · N waiting", and the changes are sent by
+  themselves when there is signal (or tap the pill). They survive closing the app. A change the sheet refuses
+  because someone changed or removed that item meanwhile is kept, not lost: an orange banner appears, and its
+  button opens a list where each one can be applied anyway or discarded.
+  Needs the script from December 2026 or later: after updating, run `node deploy.js` in `gas/`.
 - **Recently Repaired** comes from the Log tab, newest first.
 - **Spanish:** the row's Desc-SPA is used first. If it's empty, the app looks in the Translations tab.
   If there's still nothing, the English text is shown with a "falta traducción" mark.

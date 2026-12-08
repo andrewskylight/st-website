@@ -5,7 +5,7 @@ const { load, CLIENT_ID } = require('./fakegas');
 const root = path.join(__dirname, '..');
 const shared = path.join(root, '..', 'google-sheet');
 const gas = load(path.join(__dirname, 'sheet.json'), [path.join(shared, 'SheetAccess.gs'), path.join(root, 'gas', 'MaintenanceApp.gs')]);
-let apiDown = false, calls = 0;
+let apiDown = false, calls = 0, loseNext = false;
 
 const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.webmanifest': 'application/manifest+json' };
 http.createServer((req, res) => {
@@ -31,6 +31,7 @@ http.createServer((req, res) => {
   const u = new URL(req.url, 'http://x');
   if (u.pathname === '/__ctl') {   // test controls
     if (u.searchParams.has('down')) apiDown = u.searchParams.get('down') === '1';
+    if (u.searchParams.has('loseNext')) loseNext = u.searchParams.get('loseNext') === '1';
     if (u.searchParams.has('unshare')) {
       const m = u.searchParams.get('unshare');
       gas.share.viewers = gas.share.viewers.filter(x => x !== m); gas.share.editors = gas.share.editors.filter(x => x !== m);
@@ -60,6 +61,7 @@ http.createServer((req, res) => {
     let body = ''; req.on('data', d => { body += d; });
     req.on('end', () => {
       const out = gas.ctx.doPost({ parameter: Object.fromEntries(u.searchParams), postData: { contents: body, type: req.headers['content-type'] } });
+      if (loseNext) { loseNext = false; req.destroy(); return; }   // made, but the answer never arrives
       res.writeHead(200, cors); res.end(out.text);
     });
     return;

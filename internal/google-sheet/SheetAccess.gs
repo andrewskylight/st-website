@@ -37,8 +37,87 @@ function saConfig_() {
     cacheSeconds: c.cacheSeconds || 300,           // how long the share list and checked sign-ins are remembered
     sessionProperty: c.sessionProperty || 'SA_SESSION_KEY',
     read: c.read,
-    actions: c.actions || {}
+    actions: c.actions || {},
+    ops: c.ops || null
   };
+}
+
+// ---------- changes saved on the phone (offline-sync.js) ----------
+// A project that lists SHEET_APP.ops gets the 'batch' action: the phone sends the changes it saved while offline,
+//   { action: 'batch', ops: [{ id, action: 'add' | 'edit' | ..., ...what that op needs }, ...] }
+// and they are made in order. Each op function returns nothing, or { shifts: [{ at, by }] } when it inserted
+// (by: 1) or deleted (by: -1) a row: later ops that name rows at or below `at` are moved along with them.
+// An op the sheet refuses (code 'changed', 'busy', 'bad_request', ...) is answered with its code, error and
+// whatever the error carries (e.g. `now`, the item as the sheet has it now), and the phone asks its user what
+// to do with it. The other ops still run. A sudden failure ('error', 'setup') stops the batch; the ops not
+// answered stay on the phone and are sent again later.
+// Each op's id is remembered once it is made, so an op sent twice (the answer was lost) is made only once.
+// The answer carries `results` ([{ id, ok, code, error, ... }]) and the fresh read, like a load.
+
+var SA_DONE_PROP = 'SA_DONE_OPS';
+var SA_DONE_KEEP = 400;
+
+function saBatch_(body, user, cfg) {
+  var ops = Array.isArray(body.ops) ? body.ops.slice(0, 200) : [];
+  var results = [], shifts = [], stop = false;
+  var done = saDoneOps_();
+  ops.forEach(function (op) {
+    if (stop) return;
+    var id = String(op && op.id || '');
+    if (!id || !op.action) { results.push({ id: id, ok: false, code: 'bad_request', error: 'No id or action' }); return; }
+    if (done[id]) { results.push({ id: id, ok: true, again: true }); return; }
+    var fn = Object.prototype.hasOwnProperty.call(cfg.ops, op.action) ? cfg.ops[op.action] : null;
+    if (typeof fn !== 'function') { results.push({ id: id, ok: false, code: 'bad_request', error: 'Unknown action' }); return; }
+    saShiftOp_(op, shifts);
+    try {
+      var out = fn(op, user) || {};
+      (out.shifts || []).forEach(function (s) { shifts.push(s); });
+      saRememberOp_(id);
+      done[id] = true;
+      results.push({ id: id, ok: true });
+    } catch (err) {
+      var code = (err && err.code) || 'error';
+      if (code === 'error' || code === 'setup') { stop = true; return; }   // not about this op: try it again later
+      var r = { id: id, ok: false, code: code, error: String(err && err.message || err) };
+      if (err && err.extra) for (var k in err.extra) r[k] = err.extra[k];
+      results.push(r);
+    }
+  });
+  SpreadsheetApp.flush();
+  var out = { results: results };
+  if (cfg.read) saMerge_(out, cfg.read({}, user));
+  return out;
+}
+
+/** Moves the rows an op names along with the rows inserted or deleted by the ops before it in the batch. */
+function saShiftOp_(op, shifts) {
+  if (!shifts.length) return;
+  var move = function (r) {
+    r = Number(r) || 0;
+    if (r <= 0) return r;
+    shifts.forEach(function (s) { if (r >= s.at) r += s.by; });
+    return r;
+  };
+  if (op.row !== undefined) op.row = move(op.row);
+  if (op.titleRow !== undefined) op.titleRow = move(op.titleRow);
+  if (Array.isArray(op.order)) op.order.forEach(function (o) { if (o && o.row !== undefined) o.row = move(o.row); });
+}
+
+/** { id: true } for the ops already made (the last few hundred). */
+function saDoneOps_() {
+  var list = [];
+  try { list = JSON.parse(PropertiesService.getScriptProperties().getProperty(SA_DONE_PROP) || '[]'); } catch (e) { list = []; }
+  var m = {}; list.forEach(function (id) { m[id] = true; });
+  return m;
+}
+function saRememberOp_(id) {
+  saWithLock_(function () {
+    var props = PropertiesService.getScriptProperties(), list;
+    try { list = JSON.parse(props.getProperty(SA_DONE_PROP) || '[]'); } catch (e) { list = []; }
+    list.push(id);
+    if (list.length > SA_DONE_KEEP) list = list.slice(list.length - SA_DONE_KEEP);
+    props.setProperty(SA_DONE_PROP, JSON.stringify(list));
+  });
 }
 
 // ---------- web endpoint ----------
@@ -70,6 +149,7 @@ function doPost(e) {
     var user = saCheckUser_(body.idToken, body.session);
     if (!saCanEdit_(user.email)) throw saErr_('not_editor', user.email + ' can view the sheet but not edit it', { email: user.email });
     var fn = Object.prototype.hasOwnProperty.call(cfg.actions, body.action) ? cfg.actions[body.action] : null;
+    if (!fn && body.action === 'batch' && cfg.ops) fn = function (b, u) { return saBatch_(b, u, cfg); };
     if (typeof fn !== 'function') throw saErr_('bad_request', 'Unknown action');
     var out = { ok: true, user: user };
     saMerge_(out, fn(body, user));
