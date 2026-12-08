@@ -2,14 +2,14 @@
 (function () {
   'use strict';
 
-  var VERSION = '2.1.0';
+  var VERSION = '2.2.0';
 
   // ---------- text ----------
   var T = {
     en: {
       shop: 'Isle list', compile: 'Compile list', all: 'All items', checkedHdr: 'Checked', checkAll: 'Check all', uncheckGroup: 'Uncheck all', addItem: 'Add item', add: 'Add', del: 'Delete item', delConfirm: 'Delete "{n}" from the list and the sheet? This cannot be undone.', deleted: 'Deleted', engName: 'English name', spaName: 'Spanish name', boatLoc: 'Boat location', unit: 'Unit', daily: 'Daily value', optional: 'optional', needName: 'Enter the English name', exists: 'Already in the list:', added: 'Added', needUpdate: 'The sheet script needs updating to add items', pickOrType: 'Pick or type a new one', noLoc: 'No boat location', onList: 'on list', needs: 'Needs isle', aisle: 'Isle',
       search: 'Search items…', notOnList: 'not on list', hideDone: 'Hide checked',
-      showDone: 'Show checked', clearChecks: 'Uncheck all', clearConfirm: 'Uncheck every item?',
+      showDone: 'Show checked', clearChecks: 'Uncheck all', clearConfirm: 'Uncheck every item?', remove: 'Remove from list', removed: 'Removed', undo: 'Undo', collapse: 'Hide isle', expand: 'Show isle',
       setUp: 'Set up', syncing: 'Syncing…', waiting: 'waiting', offline: 'Offline',
       synced: 'Synced', never: 'not yet', save: 'Save', cancel: 'Cancel', qty: 'Quantity',
       area: 'Section', side: 'Side', pos: 'Along the isle', level: 'Shelf', none: '—',
@@ -25,12 +25,14 @@
       syncError: 'Sync failed',
       newList: 'New list', tripTitle: 'New shopping list', oneDay: '1 day', twoDays: '2 days',
       tripHint: '{n} items with a daily value are set to daily value × days (rounded up). Other quantities stay as they are. Check-marks are cleared.',
-      tripDone: 'List set for {d}: {c} quantities changed', lastTrip: 'Last list'
+      tripDone: 'List set for {d}: {c} quantities changed', lastTrip: 'Last list',
+      missing: 'Items missing an isle', missingHint: 'Tap an item to set its isle. It leaves this list once saved and syncs to the sheet.',
+      missingNone: 'Every item has an isle.', missingOnList: 'On the list now', missingRest: 'Not on the list'
     },
     es: {
       shop: 'Lista de pasillos', compile: 'Preparar lista', all: 'Todos', checkedHdr: 'Marcados', checkAll: 'Marcar todo', uncheckGroup: 'Desmarcar todo', addItem: 'Agregar artículo', add: 'Agregar', del: 'Eliminar artículo', delConfirm: '¿Eliminar "{n}" de la lista y de la hoja? No se puede deshacer.', deleted: 'Eliminado', engName: 'Nombre en inglés', spaName: 'Nombre en español', boatLoc: 'Ubicación en el barco', unit: 'Unidad', daily: 'Valor diario', optional: 'opcional', needName: 'Escriba el nombre en inglés', exists: 'Ya está en la lista:', added: 'Agregado', needUpdate: 'Hay que actualizar el script de la hoja para agregar artículos', pickOrType: 'Elija o escriba una nueva', noLoc: 'Sin ubicación', onList: 'en la lista', needs: 'Falta pasillo', aisle: 'Pasillo',
       search: 'Buscar…', notOnList: 'no está en la lista', hideDone: 'Ocultar marcados',
-      showDone: 'Mostrar marcados', clearChecks: 'Desmarcar todo', clearConfirm: '¿Desmarcar todos los artículos?',
+      showDone: 'Mostrar marcados', clearChecks: 'Desmarcar todo', clearConfirm: '¿Desmarcar todos los artículos?', remove: 'Quitar de la lista', removed: 'Quitado', undo: 'Deshacer', collapse: 'Ocultar pasillo', expand: 'Mostrar pasillo',
       setUp: 'Configurar', syncing: 'Sincronizando…', waiting: 'pendientes', offline: 'Sin conexión',
       synced: 'Sincronizado', never: 'todavía no', save: 'Guardar', cancel: 'Cancelar', qty: 'Cantidad',
       area: 'Sección', side: 'Lado', pos: 'En el pasillo', level: 'Estante', none: '—',
@@ -46,7 +48,9 @@
       syncError: 'Error al sincronizar',
       newList: 'Nueva lista', tripTitle: 'Nueva lista de compras', oneDay: '1 día', twoDays: '2 días',
       tripHint: '{n} artículos con valor diario se ajustan a valor diario × días (redondeado hacia arriba). Las demás cantidades no cambian. Se borran las marcas.',
-      tripDone: 'Lista para {d}: {c} cantidades cambiadas', lastTrip: 'Última lista'
+      tripDone: 'Lista para {d}: {c} cantidades cambiadas', lastTrip: 'Última lista',
+      missing: 'Artículos sin pasillo', missingHint: 'Toque un artículo para poner su pasillo. Sale de esta lista al guardar y se sincroniza con la hoja.',
+      missingNone: 'Todos los artículos tienen pasillo.', missingOnList: 'En la lista ahora', missingRest: 'No están en la lista'
     }
   };
   // Translations for values stored in the sheet (sheet keeps the English value)
@@ -77,6 +81,7 @@
     lang: load('lang', (navigator.language || 'en').slice(0, 2) === 'es' ? 'es' : 'en'),
     tab: load('tab', 'shop'),
     hideDone: load('hideDone', false),
+    collapsed: load('collapsed', {}),   // isle groups folded on this phone (not synced)
     lastSync: load('lastSync', 0),
     trip: load('trip', null),
     canEdit: load('canEdit', true),     // false: the sheet is shared with this account as viewer
@@ -87,7 +92,7 @@
   };
   function persist() {
     store('items', S.items); store('outbox', S.outbox); store('checked', S.checked);
-    store('lang', S.lang); store('tab', S.tab); store('hideDone', S.hideDone); store('lastSync', S.lastSync); store('trip', S.trip);
+    store('lang', S.lang); store('tab', S.tab); store('hideDone', S.hideDone); store('collapsed', S.collapsed); store('lastSync', S.lastSync); store('trip', S.trip);
     store('canEdit', S.canEdit); store('email', S.email); store('sheetUrl', S.sheetUrl);
   }
   try { localStorage.removeItem('sva.cfg'); } catch (e) { }   // 1.x: script URL + app key, no longer used
@@ -124,9 +129,11 @@
     var h = Math.round(m / 60); if (h < 48) return h + ' h';
     return Math.round(h / 24) + (S.lang === 'es' ? ' días' : ' days');
   }
-  function toast(msg) {
+  function toast(msg, action) {   // action: { label, act, id } adds a button (e.g. Undo) and keeps the toast up longer
     var el = $('#toast'); el.textContent = msg; el.hidden = false;
-    clearTimeout(toast._t); toast._t = setTimeout(function () { el.hidden = true; }, 2200);
+    if (action) el.insertAdjacentHTML('beforeend', ' <button type="button" class="toastbtn" data-act="' + esc(action.act) +
+      '" data-id="' + esc(action.id) + '">' + esc(action.label) + '</button>');
+    clearTimeout(toast._t); toast._t = setTimeout(function () { el.hidden = true; }, action ? 5000 : 2200);
   }
 
   /** Items as the server sent them, with this phone's unsynced edits applied on top. */
@@ -221,6 +228,7 @@
       b.classList.toggle('on', b.dataset.tab === S.tab); b.textContent = t(b.dataset.tab);
     });
     renderSync();
+    drawMissing();
     var main = $('#main');
     var fab0 = $('#addFab'); if (fab0) fab0.hidden = true;
     if (S.auth === 'not_shared' || (!S.items.length && !signedIn())) {
@@ -261,7 +269,7 @@
   }
 
   function renderShop(main) {
-    var list = view().filter(function (it) { return num(it.qty) > 0; });
+    var list = view().filter(function (it) { return num(it.qty) > 0; });   // view() keeps the sheet's row order
     var newBtn = '<button type="button" class="newlist" data-act="new-list">＋ ' + esc(t('newList')) + '</button>';
     if (!list.length) { main.innerHTML = '<div class="bar">' + newBtn + '</div><p class="empty">' + esc(t('emptyShop')) + '</p>'; return; }
     var doneCount = list.filter(function (it) { return S.checked[it.id]; }).length;
@@ -272,17 +280,23 @@
     var h = '<div class="bar">' + newBtn + '<span class="progress"><b>' + doneCount + '</b> / ' + list.length + ' ' + esc(t('done')) + '</span>' +
       '<button type="button" class="link" data-act="toggle-done">' + esc(S.hideDone ? t('showDone') : t('hideDone')) + '</button></div>';
     keys.forEach(function (k) {
-      var items = groups[k].sort(byName);
+      // to buy: the sheet's row order (the sheet follows the walk through the store); checked: A-Z
+      var items = groups[k];
       var open = items.filter(function (it) { return !S.checked[it.id]; });
-      var got = items.filter(function (it) { return S.checked[it.id]; });
+      var got = items.filter(function (it) { return S.checked[it.id]; }).sort(byName);
       var visible = S.hideDone ? open : open.concat(got);
       if (!visible.length) return;
       var left = items.filter(function (it) { return !S.checked[it.id]; }).length;
-      h += '<section class="group' + (k ? '' : ' needs') + '"><h2>' + esc(groupLabel(k)) +
+      var folded = !!S.collapsed[k];
+      h += '<section class="group' + (k ? '' : ' needs') + (folded ? ' folded' : '') + '"><h2>' + esc(groupLabel(k)) +
         '<span class="h2r"><span class="count">' + left + '</span>' +
         '<button type="button" class="checkall" data-act="check-all" data-group="' + esc(k) + '">' +
         esc(left ? t('checkAll') : t('uncheckGroup')) + '</button>' +
-        '<button type="button" class="checkall add" data-act="add-item" data-group="' + esc(k) + '" aria-label="' + esc(t('addItem')) + '">＋</button></span></h2><ul>';
+        '<button type="button" class="checkall add" data-act="add-item" data-group="' + esc(k) + '" aria-label="' + esc(t('addItem')) + '">＋</button>' +
+        '<button type="button" class="fold" data-act="fold" data-group="' + esc(k) + '" aria-expanded="' + !folded + '" aria-label="' +
+        esc(folded ? t('expand') : t('collapse')) + '" title="' + esc(folded ? t('expand') : t('collapse')) + '">' + (folded ? '▸' : '▾') + '</button></span></h2>';
+      if (folded) { h += '</section>'; return; }
+      h += '<ul>';
       visible.forEach(function (it, i) {
         var done = !!S.checked[it.id];
         if (done && i === open.length) h += '<li class="subhead">' + esc(t('checkedHdr')) + ' · ' + got.length + '</li>';
@@ -292,7 +306,10 @@
           '<span class="name">' + esc(name(it)) + (it._pending ? ' <i class="dot" title="not synced"></i>' : '') + '</span>' +
           '<span class="sub">' + chips(it) + (k ? '' : '<span class="chip add">+ ' + esc(t('aisle')) + '</span>') + '</span>' +
           '</button>' +
-          '<span class="qty">' + esc(fmtQty(it.qty)) + (it.unit ? '<small>' + esc(it.unit) + '</small>' : '') + '</span>' +
+          '<span class="stepper mini"><button type="button" data-act="minus" aria-label="−">−</button>' +
+          '<b class="qty">' + esc(fmtQty(it.qty)) + (it.unit ? '<small>' + esc(it.unit) + '</small>' : '') + '</b>' +
+          '<button type="button" data-act="plus" aria-label="+">+</button></span>' +
+          '<button type="button" class="remove" data-act="remove" aria-label="' + esc(t('remove')) + '" title="' + esc(t('remove')) + '">×</button>' +
           '</li>';
       });
       h += '</ul></section>';
@@ -488,6 +505,44 @@
     draft[field] = b.dataset.v; drawEditor();
   });
 
+  // ---------- items missing an isle (from Settings; fill them in at the store) ----------
+  function missingItems() { return view().filter(function (it) { return !String(it.aisle == null ? '' : it.aisle).trim(); }); }
+  var missingDlg = document.createElement('dialog');
+  missingDlg.id = 'missing'; document.body.appendChild(missingDlg);
+  function drawMissing() {
+    if (!missingDlg.open) return;
+    var all = missingItems().sort(byName);
+    var on = all.filter(function (it) { return num(it.qty) > 0; }), rest = all.filter(function (it) { return !(num(it.qty) > 0); });
+    var row = function (it) {
+      return '<li class="item' + (num(it.qty) > 0 ? '' : ' off') + '" data-id="' + esc(it.id) + '">' +
+        '<button type="button" class="body" data-act="edit">' +
+        '<span class="name">' + esc(name(it)) + (it._pending ? ' <i class="dot"></i>' : '') + '</span>' +
+        '<span class="sub">' + (it.loc ? '<span class="chip">' + esc(t('boat')) + ': ' + esc(it.loc) + '</span>' : '') +
+        (it.area ? '<span class="chip">' + esc(val('area', it.area)) + '</span>' : '') +
+        '<span class="chip add">+ ' + esc(t('aisle')) + '</span></span></button>' +
+        (num(it.qty) > 0 ? '<span class="qty">' + esc(fmtQty(it.qty)) + (it.unit ? '<small>' + esc(it.unit) + '</small>' : '') + '</span>' : '') +
+        '</li>';
+    };
+    var sec = function (title, list) {
+      return list.length ? '<section class="group needs"><h2>' + esc(title) + '<span class="h2r"><span class="count">' + list.length +
+        '</span></span></h2><ul>' + list.map(row).join('') + '</ul></section>' : '';
+    };
+    var y = (missingDlg.querySelector('.missing-list') || {}).scrollTop || 0;
+    missingDlg.innerHTML = '<form method="dialog" class="sheet missing">' +
+      '<header><h3>' + esc(t('missing')) + ' <span class="count">(' + all.length + ')</span></h3>' +
+      '<p class="meta">' + esc(all.length ? t('missingHint') : t('missingNone')) + '</p></header>' +
+      '<div class="missing-list">' + sec(t('missingOnList'), on) + sec(t('missingRest'), rest) + '</div>' +
+      '<div class="actions"><button type="button" data-act="close">' + esc(t('close')) + '</button></div></form>';
+    var box = missingDlg.querySelector('.missing-list'); if (box) box.scrollTop = y;
+  }
+  function openMissing() { missingDlg.showModal(); drawMissing(); }
+  missingDlg.addEventListener('click', function (e) {
+    var b = e.target.closest('button'); if (!b) return;
+    if (b.dataset.act === 'close') { missingDlg.close(); return; }
+    var li = b.closest('[data-id]');
+    if (b.dataset.act === 'edit' && li && mayEdit()) openEditor(li.dataset.id);   // the editor opens on top; saving re-renders this list
+  });
+
   // ---------- settings ----------
   function openSettings() {
     var who = signedIn() ? (S.email || sheet.email()) : '';
@@ -500,6 +555,7 @@
       (S.lastError ? '<br><span class="err">' + esc(t('syncError')) + ': ' + esc(S.lastError) + '</span>' : '') + '</p>' +
       '<div class="actions col">' +
       (who ? '<button type="button" class="primary" data-act="sync-now">' + esc(t('syncNow')) + '</button>' : '') +
+      (S.items.length ? '<button type="button" data-act="missing">' + esc(t('missing')) + ' (' + missingItems().length + ')</button>' : '') +
       (who && S.sheetUrl ? '<a class="button" href="' + esc(S.sheetUrl) + '" target="_blank" rel="noopener">' + esc(t('openSheet')) + '</a>' : '') +
       (who ? '<button type="button" data-act="sign-out">' + esc(t('signOut')) + '</button>' : '') +
       '<button type="button" data-act="close">' + esc(t('close')) + '</button>' +
@@ -513,6 +569,7 @@
     var b = e.target.closest('button'); if (!b) return;
     var dlg = $('#settings'), act = b.dataset.act;
     if (act === 'close') dlg.close();
+    if (act === 'missing') { dlg.close(); openMissing(); }
     if (act === 'sync-now') { dlg.close(); sync(true); }
     if (act === 'sign-out') {
       sheet.signOut(); S.auth = 'signin'; S.email = ''; S.canEdit = true; persist(); dlg.close(); render();
@@ -586,6 +643,7 @@
   }
 
   // ---------- events ----------
+  var removedQty = {};   // id -> quantity before a one-tap remove (for Undo)
   document.addEventListener('click', function (e) {
     var b = e.target.closest('button'); if (!b || b.closest('dialog')) return;
     if (b.dataset.lang) { S.lang = b.dataset.lang; persist(); $('#main').innerHTML = ''; render(); return; }
@@ -602,6 +660,21 @@
       var it = view().filter(function (x) { return x.id === id; })[0];
       var q = Math.max(0, num(it.qty) + (act === 'plus' ? 1 : -1));
       queue(id, 'qty', q); return;
+    }
+    if (act === 'remove') {   // take it off the list: qty 0 in the sheet, with Undo
+      var rit = view().filter(function (x) { return x.id === id; })[0]; if (!rit || !mayEdit()) return;
+      removedQty[id] = rit.qty;
+      queue(id, 'qty', 0);
+      toast(t('removed') + ': ' + name(rit), { label: t('undo'), act: 'undo-remove', id: id }); return;
+    }
+    if (act === 'undo-remove') {
+      if (id in removedQty) { queue(id, 'qty', removedQty[id]); delete removedQty[id]; }
+      $('#toast').hidden = true; return;
+    }
+    if (act === 'fold') {
+      var fk = b.dataset.group;
+      if (S.collapsed[fk]) delete S.collapsed[fk]; else S.collapsed[fk] = true;
+      persist(); render(); return;
     }
     if (act === 'new-list') { if (mayEdit()) openTrip(); return; }
     if (act === 'add-item') { if (mayEdit()) openAdd(b.dataset.loc || '', b.dataset.group || ''); return; }

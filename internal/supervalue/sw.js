@@ -1,6 +1,6 @@
 /* Offline cache for the app itself (scope: /internal/supervalue/). Data lives in localStorage; the sheet API is never cached.
  * The shared sign-in module lives outside this folder (../google-sheet/) and is cached here too. */
-var CACHE = 'sva-v2.1.0';
+var CACHE = 'sva-v2.2.0';
 var SHARED = ['../google-sheet/google-sheet.js'];
 var FILES = ['./', 'index.html', 'config.js', 'app.js', 'styles.css', 'manifest.webmanifest',
   'icon-192.png', 'icon-512.png', 'apple-touch-icon.png'].concat(SHARED);

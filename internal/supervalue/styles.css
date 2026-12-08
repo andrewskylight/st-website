@@ -151,3 +151,20 @@ body.has-fab { padding-bottom: calc(96px + env(safe-area-inset-bottom)); }
 .checkall.add { font-size: 16px; line-height: 1; padding: 3px 9px; }
 /* Google sign-in button (drawn by Google into this box) */
 .gbtn { display: flex; justify-content: center; min-height: 44px; margin: 12px 0 4px; }
+/* isle list: quick quantity, one-tap remove, fold an isle */
+.stepper.mini { padding-right: 0; }
+.stepper.mini button { width: 34px; height: 34px; font-size: 20px; }
+.stepper.mini b.qty { min-width: 40px; padding: 0 2px; text-align: center; font-size: 17px; line-height: 1.1; }
+.stepper.mini b.qty small { display: block; font-size: 11px; font-weight: 500; color: var(--muted); }
+.remove { flex: none; width: 40px; align-self: stretch; font-size: 22px; color: var(--muted); }
+.remove:active { color: var(--danger); }
+.done .stepper.mini { opacity: .5; }
+.fold { font-size: 16px; line-height: 1; padding: 3px 6px; color: inherit; }
+.group.folded h2 { opacity: .85; }
+.toastbtn { margin-left: 8px; font-weight: 700; color: var(--brand-soft); text-decoration: underline; padding: 2px 4px; }
+
+/* items missing an isle (Settings) */
+.sheet.missing .missing-list { max-height: 62vh; overflow-y: auto; margin: 8px -4px 0; }
+.sheet.missing .group { margin: 10px 0; }
+.sheet.missing .item { padding-left: 14px; }
+.sheet.missing h3 .count { font-weight: 400; color: var(--muted); }

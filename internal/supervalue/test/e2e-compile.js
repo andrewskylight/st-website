@@ -12,22 +12,25 @@ const hash = '#setup=' + Buffer.from(JSON.stringify({ url: API, key })).toString
   p.on('dialog', d => d.accept()); p.on('pageerror', e => { console.log('PAGE ERROR', e.message); fails++; });
   await p.goto(APP + hash); await p.waitForSelector('.group');
   const tabs = await p.$$eval('[data-tab]', bs => bs.map(x => x.textContent));
-  ok(tabs.join('|') === 'Isle list|Compile list|All items', 'tabs: ' + tabs.join(' | '));
+  ok(tabs.join('|') === 'Compile list|Isle list|All items', 'tabs: ' + tabs.join(' | '));
 
-  // Isle list: checked items move to a "Checked" sub-section, both parts A-Z
+  // Isle list: items to buy follow the sheet's row order; checked items move to a "Checked" sub-section, A-Z
   const g2 = p.locator('.group', { has: p.locator('h2', { hasText: /^Isle 2\d/ }) }).first();
   const names = () => g2.locator('.item .name').allTextContents();
   const before = await names();
-  ok(JSON.stringify(before) === JSON.stringify([...before].sort((a, c) => a.localeCompare(c))), 'Isle 2 items alphabetical: ' + before.slice(0, 4).join(', '));
+  const sheetOrder = await p.evaluate(() => JSON.parse(localStorage.getItem('sva.items')).map(i => i.eng));   // rows as the sheet has them
+  const inSheetOrder = l => JSON.stringify(l) === JSON.stringify(sheetOrder.filter(n => l.includes(n)));
+  ok(inSheetOrder(before), 'Isle 2 items in sheet row order: ' + before.slice(0, 4).join(', '));
   for (const n of ['apples', 'lettuce']) await g2.locator('.item', { hasText: n }).first().locator('[data-act=check]').click();
   const after = await names();
   const sub = await g2.locator('.subhead').textContent();
   ok(sub.startsWith('Checked') && sub.includes('2'), 'sub-section header: ' + sub);
   ok(after.slice(-2).join(',') === 'apples,lettuce', 'checked items at the bottom, A-Z: ' + after.slice(-3).join(', '));
   const unchecked = after.slice(0, -2);
-  ok(JSON.stringify(unchecked) === JSON.stringify([...unchecked].sort((a, c) => a.localeCompare(c))) && !unchecked.includes('apples'), 'unchecked part still A-Z');
+  ok(inSheetOrder(unchecked) && !unchecked.includes('apples'), 'unchecked part still in sheet row order');
   await g2.locator('.item', { hasText: 'apples' }).locator('[data-act=check]').click();
-  ok((await names()).indexOf('apples') === 0, 'unchecking moves apples back up');
+  const back = await names();
+  ok(back.indexOf('apples') === before.filter(n => n !== 'lettuce').indexOf('apples') && inSheetOrder(back.slice(0, -1)), 'unchecking puts apples back in its sheet position');
   await p.evaluate(() => window.scrollTo(0, 0)); await p.screenshot({ path: path.join(__dirname, 'shots', 'isle-checked.png') });
 
   // Compile list: sections by boat location, all items, A-Z
