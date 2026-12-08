@@ -6,6 +6,7 @@
 # Usage: double-click deploy-all.bat, or from PowerShell:
 #   .\deploy-all.ps1              push and deploy every app
 #   .\deploy-all.ps1 --dry-run    show what would change, change nothing
+#   .\deploy-all.ps1 --force      deploy a new version even for apps with no changes
 #   .\deploy-all.ps1 status       show each app's deployed version
 # One-time setup: Node 18+, and `node deploy.js login` once in any app's gas folder (see maintenance/SETUP.md).
 
