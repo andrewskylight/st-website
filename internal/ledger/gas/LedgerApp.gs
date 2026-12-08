@@ -20,6 +20,10 @@
  *   { action: 'delete', row, was }
  * An edit or delete is refused with code 'changed' if that row was changed in the sheet meanwhile.
  * Every answer carries the fresh `entries`.
+ *
+ * The app saves changes on the phone first and sends them in a batch (the shared SheetAccess 'batch' action,
+ * see SHEET_APP.ops): the same add / edit / delete, each with an id. A refused edit or delete carries `now`,
+ * the entry the sheet has in its place (when one entry is clearly the same one), so the phone can show both.
  */
 
 var LG_TAB = 'Andrew-Cash';
@@ -44,6 +48,19 @@ var SHEET_APP = {
     add:    function (body) { return saWithLock_(function () { var r = lgAdd_(body.entry); return lgAnswer_({ row: r }); }); },
     edit:   function (body) { return saWithLock_(function () { var r = lgEdit_(body); return lgAnswer_({ row: r }); }); },
     'delete': function (body) { return saWithLock_(function () { lgDelete_(body); return lgAnswer_({}); }); }
+  },
+  // changes saved on the phone, sent in a batch (SheetAccess saBatch_); the answer is the fresh read
+  ops: {
+    add:    function (op) { return saWithLock_(function () { lgAdd_(op.entry); return { shifts: [{ at: LG_FIRST_ROW, by: 1 }] }; }); },
+    edit:   function (op) {
+      return saWithLock_(function () {
+        try { lgEdit_(op); } catch (err) {   // someone already made the same change in the sheet: nothing left to do
+          var now = err && err.extra && err.extra.now;
+          if (!(err.code === 'changed' && now && lgKey_(now) === lgKey_(op.entry))) throw err;
+        }
+      });
+    },
+    'delete': function (op) { return saWithLock_(function () { var r = lgDelete_(op); return r ? { shifts: [{ at: r + 1, by: -1 }] } : null; }); }
   }
 };
 
@@ -183,8 +200,23 @@ function lgFind_(row, was) {
     var same = all.filter(function (e) { return lgKey_(e) === key; });
     if (same.length === 1) hit = same[0];
   }
-  if (!hit) throw saErr_('changed', 'This entry was changed or removed in the sheet');
+  if (!hit) throw saErr_('changed', 'This entry was changed or removed in the sheet', { now: lgLikely_(all, row, was) });
   return hit;
+}
+
+/** The entry that is most likely the one the app saw before someone changed it in the sheet: the only one
+ *  with at least 4 of its 6 values unchanged (the one in the same row wins a tie), else null. */
+function lgLikely_(all, row, was) {
+  var w = JSON.parse(lgKey_(was));
+  var close = all.filter(function (e) {
+    if (e.draft) return false;
+    var k = JSON.parse(lgKey_(e)), same = 0;
+    for (var i = 0; i < k.length; i++) if (k[i] === w[i]) same++;
+    return same >= 4;
+  });
+  if (close.length === 1) return close[0];
+  var at = close.filter(function (e) { return e.row === Number(row); });
+  return at.length === 1 ? at[0] : null;
 }
 function lgKey_(e) {
   e = e || {};
@@ -199,18 +231,20 @@ function lgEdit_(body) {
   return cur.row;
 }
 
-/** Deletes an entry's row and mends the Balance formula of the row above, which pointed at it. */
+/** Deletes an entry's row and mends the Balance formula of the row above, which pointed at it.
+ *  Returns the row deleted (0 when only the unfinished entry in row 2 was cleared). */
 function lgDelete_(body) {
   var cur = lgFind_(body.row, body.was);
   var sh = saTab_(LG_TAB), cols = lgCols_();
   if (cur.row === LG_BLANK_ROW) {   // an unfinished entry in the entry row: just clear what was typed
     ['date', 'account', 'notes', 'out', 'inn'].forEach(function (f) { sh.getRange(LG_BLANK_ROW, cols[f] + 1).setValue(''); });
     sh.getRange(LG_BLANK_ROW, cols.done + 1).setValue(false);
-    return;
+    return 0;
   }
   sh.deleteRow(cur.row);
   var above = cur.row - 1;
   if (above >= LG_FIRST_ROW) sh.getRange(above, cols.balance + 1).setFormula(lgBalanceFormula_(cols, above));
+  return cur.row;
 }
 
 /** =if(G3=TRUE,F4+E3-D3,F4) for row 3, with the columns wherever they are now. */

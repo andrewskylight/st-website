@@ -12,7 +12,7 @@ const gas = load(require('./sheet.json').rows,
     .concat(['Globals.gs', 'Shared.gs', 'OnEdit.gs'].map(f => path.join(__dirname, 'sheet-script', f))),
   { clientId: CLIENT_ID, share });
 gas.ctx.lgSetup();
-let apiDown = false;
+let apiDown = false, loseNext = false;   // loseNext: make the next write, then drop its answer (a lost connection)
 const PORT = Number(process.env.PORT || 8080), API = PORT + 10;
 
 const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.webmanifest': 'application/manifest+json' };
@@ -37,6 +37,7 @@ http.createServer((req, res) => {
   if (req.url.startsWith('/__ctl')) {   // test controls
     const u = new URL(req.url, 'http://x');
     if (u.searchParams.has('down')) apiDown = u.searchParams.get('down') === '1';
+    if (u.searchParams.has('loseNext')) loseNext = u.searchParams.get('loseNext') === '1';
     if (u.searchParams.has('handEdit')) { const [r, c, v] = JSON.parse(u.searchParams.get('handEdit')); gas.handEdit(r, c, v); }
     if (u.searchParams.has('share')) { Object.assign(share, JSON.parse(u.searchParams.get('share'))); gas.clearCache(); }
     res.writeHead(200, cors);
@@ -47,6 +48,7 @@ http.createServer((req, res) => {
   req.on('end', () => {
     const out = req.method === 'POST' ? gas.ctx.doPost({ postData: { contents: body } })
       : gas.ctx.doGet({ parameter: Object.fromEntries(new URL(req.url, 'http://x').searchParams) });
+    if (req.method === 'POST' && loseNext) { loseNext = false; req.destroy(); return; }
     res.writeHead(200, cors); res.end(out.text);
   });
 }).listen(API);

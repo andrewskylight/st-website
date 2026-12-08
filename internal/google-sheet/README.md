@@ -8,6 +8,8 @@ which sheet's script to talk to. The Maintenance app (`internal/maintenance/`) i
 |---|---|---|
 | `google-sheet.js` | the browser | Google sign-in, staying signed in for 30 days, sending reads and writes to the sheet's script, handling "sign in again" and "not shared with you" |
 | `SheetAccess.gs` | the sheet's Apps Script | checks the sign-in, gives out the 30-day sessions, lets in only people the sheet is shared with (owner and editors can write), answers in JSON |
+| `offline-sync.js` | the browser | saving changes on the phone and sending them when there is signal: the outbox, the batch send, the review list for changes the sheet refused, and its dialog |
+| `app-sw.js` | the browser (service worker) | the offline copy of an app's files; each app's `sw.js` only names its cache and files |
 | `deploy.js` | your computer | pushes `SheetAccess.gs` + the app's own `.gs` file to the sheet and updates the web app, keeping its URL |
 
 Who can use an app is managed with the sheet's own **Share** button. Nothing else to keep in sync.
@@ -43,7 +45,22 @@ sheet.write({ action: 'addRow', text: 'Milk' }).then(function (res) { /* same sh
 cover the account menu. A network failure rejects the promise (that's the "offline" case). Keeping an offline copy
 of the data is up to the app (Maintenance keeps it in localStorage).
 
-If the app has a service worker, cache `../google-sheet/google-sheet.js` too (see `internal/maintenance/sw.js`).
+For the service worker, give the app a two-line `sw.js` (see `internal/ledger/sw.js`): it sets
+`self.APP_SW = { cache: 'xx-v1.0.0', files: [...] }` and imports `../google-sheet/app-sw.js`, which also caches
+`google-sheet.js` and `offline-sync.js`. Change the cache version whenever the app's files change.
+
+## Saving offline (`offline-sync.js`)
+
+Load it after `google-sheet.js`. Every change goes into a queue on the phone (`OfflineSync.create`, see the comment at
+the top of the file) and is sent as one `batch` write when there is signal. The app shows the sheet's data with the
+queued changes applied on top, so the list looks right offline. Each change has an id; the script remembers the last
+400 ids it made, so a change sent twice (the answer got lost) is made once. A change the sheet refuses (the row was
+changed or deleted in the sheet meanwhile) is not dropped: it goes to a review list, and `OfflineSync.reviewDialog`
+lets the user apply it anyway or discard it. SuperValue sends its own `sync` write instead of a batch.
+
+The app's `.gs` file lists the changes it accepts in `SHEET_APP.ops` (see `LedgerApp.gs`, `MaintenanceApp.gs`).
+A change that adds or deletes rows returns `{ shifts: [{ at, by }] }` so later changes in the same batch still find
+their rows; a refused change throws with code `changed` or `gone` and, for `changed`, the row as it is `now`.
 
 ## In the sheet (Apps Script)
 

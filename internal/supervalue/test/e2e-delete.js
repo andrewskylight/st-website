@@ -46,7 +46,7 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); 
   await p.click('#addFab'); await p.fill('[data-f=eng]', 'typo item'); await p.click('#editor [data-act=save]');
   await p.locator('.group.loc .item', { hasText: 'typo item' }).locator('[data-act=edit]').click();
   await p.click('#editor [data-act=delete]');
-  ok(await p.evaluate(() => window.__sva.S.outbox.length) === 0, 'unsynced new item deleted locally, nothing queued');
+  ok(await p.evaluate(() => window.__sva.box.ops().length) === 0, 'unsynced new item deleted locally, nothing queued');
   await ctl('down=0'); await ctx.setOffline(false); await p.evaluate(() => window.__sva.sync(true));
   ok(!(await rows()).includes('typo item'), 'never written to the sheet');
   await b.close(); console.log(fails ? fails + ' FAILED' : 'ALL PASSED'); process.exit(fails ? 1 : 0);

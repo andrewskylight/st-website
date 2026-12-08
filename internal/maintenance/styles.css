@@ -163,3 +163,19 @@ dialog::backdrop { background: rgba(0,0,0,.35); }
 .donef .seg input { position: absolute; opacity: 0; pointer-events: none; }
 .donef .seg label:has(input:checked) { background: var(--navy); color: #fff; }
 .donef .seg label:has(input:focus-visible) { outline: 2px solid var(--blue); outline-offset: -3px; }
+
+/* changes saved on this phone, not in the sheet yet */
+.dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: #e0a100; margin-left: 6px; vertical-align: middle; }
+.banner.warn { background: #fde7c4; }
+/* changes the sheet refused (review list, shared offline-sync.js) */
+dialog.review { max-height: 92vh; overflow: auto; }
+dialog.review h2 { margin: 0 0 8px; font-size: 1.15rem; }
+dialog.review .hint { color: var(--mute); font-size: .85rem; }
+dialog.review .rv { list-style: none; margin: 8px 0; padding: 0; }
+dialog.review .rv li { border-top: 1px solid var(--line); padding: 10px 0; }
+dialog.review .rv p { margin: 0 0 4px; font-size: .9rem; }
+dialog.review .rv-mine { white-space: pre-line; }
+dialog.review .rv-why { color: #b42318; }
+dialog.review .rv-now { color: var(--mute); }
+dialog.review .rv-act { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
+dialog.review .actions { display: flex; justify-content: flex-end; }

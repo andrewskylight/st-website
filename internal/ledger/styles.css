@@ -155,3 +155,16 @@ dialog::backdrop { background: rgba(0,0,0,.35); }
   background: #222; color: #fff; padding: 8px 14px; border-radius: 999px; font-size: .9rem; z-index: 10; max-width: 90vw; text-align: center;
 }
 .toast[hidden] { display: none; }
+
+/* changes saved on this phone, not in the sheet yet */
+.dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: #e0a100; margin-left: 6px; vertical-align: middle; }
+.banner.warn { background: #fde7c4; }
+/* changes the sheet refused (review list, shared offline-sync.js) */
+dialog.review .rv { list-style: none; margin: 8px 0; padding: 0; }
+dialog.review .rv li { border-top: 1px solid var(--line); padding: 10px 0; }
+dialog.review .rv p { margin: 0 0 4px; font-size: .9rem; }
+dialog.review .rv-mine { white-space: pre-line; }
+dialog.review .rv-why { color: var(--out); }
+dialog.review .rv-now { color: var(--mute); }
+dialog.review .rv-act { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
+dialog.review .actions { display: flex; justify-content: flex-end; }

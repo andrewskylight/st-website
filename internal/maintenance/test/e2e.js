@@ -35,7 +35,7 @@ async function newPhone(browser, tokens) {
     stranger: makeToken('stranger@gmail.com'),
     dave: makeToken('dave@example.com')
   };
-  const browser = await chromium.launch();
+  const browser = await chromium.launch(process.env.CHROME ? { executablePath: process.env.CHROME } : {});
   const { ctx: A, page: a } = await newPhone(browser, tokens);
 
   // 1. first open: sign-in card, then one tap
@@ -256,15 +256,18 @@ async function newPhone(browser, tokens) {
   ok(d3.slice(6, 11).join('|') === (await c.evaluate(() => window.__ma.state().data.current[1].items.map(i => i.eng))).join('|') && after3[0] === after2[1],
     'reorder still lands right after rows were inserted above: ' + d3.slice(6, 11).join(' | '));
   ok(await c.locator('.item', { hasText: 'New monitor item' }).count() === 1, 'the list is updated from the sheet after saving');
-  // someone edits an item's text meanwhile: refused, the list is reloaded, the sheet is untouched
+  // someone edits an item's text meanwhile: refused and kept for review, the list is reloaded, the sheet is untouched
   const m2 = (await ctl('')).moves, firstRow = d3.indexOf((await c.evaluate(() => window.__ma.state().data.current[1].items[0].eng))) + 1;
   await ctl('cell=' + encodeURIComponent(JSON.stringify(['Current', firstRow, 5, 'Edited in the sheet'])));
   await dragTo(c, 'sec-1', 0, 2);
-  await c.waitForFunction(() => /^Otra persona/.test(document.getElementById('toast').textContent), null, { timeout: 5000 }).catch(() => {});
-  const tt = await c.textContent('#toast');
-  ok(tt.startsWith('Otra persona cambió la hoja') && (await ctl('')).moves === m2, 'a stale order is refused and nothing moves: ' + tt);
+  await c.waitForSelector('[data-act=review]');
+  ok((await c.textContent('.banner.warn')).startsWith('1 cambio(s) sin hacer') && (await ctl('')).moves === m2, 'a stale order is refused, kept for review, and nothing moves');
   await c.waitForSelector('.item >> text=Edited in the sheet');
   ok(true, 'the latest sheet is shown after a refused reorder');
+  await c.click('[data-act=review]');
+  ok((await c.textContent('dialog.review')).includes('Nuevo orden de Artículos actuales'), 'the review list names the refused reorder');
+  await c.click('dialog.review button:has-text("Descartar")');
+  ok(await c.locator('[data-act=review]').count() === 0 && !(await c.evaluate(() => document.querySelector('dialog.review').open)), 'discarding it empties the review list');
   await c.click('[data-act=reorder]');
   ok(await c.locator('.grip').count() === 0 && !(await c.isDisabled('#search')), 'Done leaves reorder mode');
   await c.click('[data-tab=log]');
@@ -276,6 +279,8 @@ async function newPhone(browser, tokens) {
   const rowOf = async eng => (await col(5)).indexOf(eng) + 1;
   await h.evaluate(() => window.__ma.refresh(true)); await h.waitForSelector('.section');
   ok(await h.locator('[data-act=add]').count() === 0 && await h.locator('.pen').count() === 0, 'a viewer gets no Add button and no edit pencils');
+  const hb = await (await fetch(API + '/exec', { method: 'POST', body: JSON.stringify({ session: hs, action: 'batch', ops: [{ id: 'x1', action: 'add', title: 'Ideas', item: { eng: 'x' } }] }) })).json();
+  ok(!hb.ok && hb.code === 'not_editor', 'the script refuses a batch of changes from a viewer: ' + hb.code);
   const ha = await (await fetch(API + '/exec', { method: 'POST', body: JSON.stringify({ session: hs, action: 'add', title: 'Ideas', item: { eng: 'x' } }) })).json();
   ok(!ha.ok && ha.code === 'not_editor', 'the script refuses an add from a viewer: ' + ha.code);
   const he = await (await fetch(API + '/exec', { method: 'POST', body: JSON.stringify({ session: hs, action: 'edit', row: 3, was: {}, item: { eng: 'x' } }) })).json();
@@ -283,7 +288,8 @@ async function newPhone(browser, tokens) {
 
   await c.click('[data-tab=current]');
   ok(await c.textContent('[data-act=add]') === '+ Agregar', 'an editor gets an Add button, in Spanish');
-  ok(await c.locator('.pen').count() === await c.locator('.item').count(), 'every Current item has an edit pencil for an editor');
+  ok(await c.locator('.pen[data-act=edit]').count() === await c.locator('.item').count(), 'every Current item has an edit pencil for an editor');
+  const settled = p => p.waitForFunction(() => !window.__ma.saving(), null, { timeout: 15000 });
   await c.click('[data-act=reorder]');
   ok(await c.locator('.pen').count() === 0 && await c.locator('[data-act=add]').count() === 0, 'no Add or pencils while reordering');
   await c.click('[data-act=reorder]');
@@ -299,8 +305,8 @@ async function newPhone(browser, tokens) {
   const ideas = await c.$eval('#edit select[name=sec]', s => [...s.options].find(o => o.textContent === 'Ideas').value);
   await c.selectOption('#edit select[name=sec]', ideas);
   await c.click('#edit [type=submit]');
-  ok(await c.textContent('#edit .err') === 'Escriba la descripción en inglés.' && await c.evaluate(() => document.getElementById('edit').open),
-    'saving with no English description is stopped with a message');
+  ok(await c.textContent('#edit .err') === 'Escriba una descripción en inglés o en español.' && await c.evaluate(() => document.getElementById('edit').open),
+    'saving with no description is stopped with a message');
   await c.fill('#edit [name=eng]', 'Check the windlass');
   ok(await c.isHidden('#edit .err'), 'the message goes away once a description is typed');
   await c.fill('#edit [name=system]', 'Deck'); await c.fill('#edit [name=loc]', 'Bow');
@@ -310,7 +316,9 @@ async function newPhone(browser, tokens) {
   const i0 = (await ctl('')).inserts;
   await c.click('#edit [type=submit]');
   await c.waitForFunction(() => !document.getElementById('edit').open);
-  ok((await c.textContent('#toast')) === 'Agregado a la hoja', 'toast says it was added');
+  ok((await c.textContent('#toast')) === 'Agregado', 'toast says it was added');
+  ok(await c.locator('.item.unsent', { hasText: 'Check the windlass' }).count() === 1, 'the new item shows at once, marked as not in the sheet yet');
+  await settled(c);
   const r1 = await rowOf('Check the windlass');
   const d = new Date(); const today = String(d.getMonth() + 1).padStart(2, '0') + '/' + String(d.getDate()).padStart(2, '0') + '/' + String(d.getFullYear()).slice(2);
   const row1 = (await Promise.all([2, 4, 5, 6, 9].map(col))).map(cl => cl[r1 - 1]);
@@ -323,7 +331,7 @@ async function newPhone(browser, tokens) {
     'the next section is untouched');
 
   // edit
-  const pen = () => c.locator('.item', { hasText: /windlass|molinete/ }).locator('.pen');
+  const pen = () => c.locator('.item', { hasText: /windlass|molinete/ }).locator('.pen[data-act=edit]');
   await pen().click();
   ok(await c.textContent('#edit h2') === 'Editar artículo' && await c.inputValue('#edit [name=eng]') === 'Check the windlass' &&
     await c.inputValue('#edit [name=loc]') === 'Bow' && await c.isChecked('#edit [name=parts]') && await c.locator('#edit select').count() === 0,
@@ -334,7 +342,8 @@ async function newPhone(browser, tokens) {
   const w0 = (await ctl('')).writes;
   await c.click('#edit [type=submit]');
   await c.waitForFunction(() => !document.getElementById('edit').open);
-  ok((await c.textContent('#toast')) === 'Guardado en la hoja', 'toast says it was saved');
+  ok((await c.textContent('#toast')) === 'Guardado', 'toast says it was saved');
+  await settled(c);
   const r2 = await rowOf('Check and grease the windlass');
   ok(r2 === r1 && (await col(10))[r2 - 1] === 'Revisar y engrasar el molinete' && (await col(9))[r2 - 1] === '' && (await col(4))[r2 - 1] === 'Bow',
     'the same sheet row now has the new text, the Spanish and no Parts?');
@@ -342,32 +351,73 @@ async function newPhone(browser, tokens) {
   const edited = c.locator('.item', { hasText: 'Revisar y engrasar el molinete' });
   ok(await edited.count() === 1 && await edited.locator('.tag').count() === 0, 'the list shows the Spanish text and no "needs parts"');
 
-  // someone changes the same item in the sheet while the form is open
+  // someone changes the same item in the sheet while the form is open: the edit waits for review
   await pen().click();
   await ctl('cell=' + encodeURIComponent(JSON.stringify(['Current', r2, 4, 'Stern'])));
   await c.fill('#edit [name=people]', 'Dave');
   const w1 = (await ctl('')).writes;
   await c.click('#edit [type=submit]');
-  await c.waitForFunction(() => /^Otra persona/.test(document.querySelector('#edit .err').textContent));
+  await c.waitForSelector('[data-act=review]');
   ok((await ctl('')).writes === w1 && (await col(8))[r2 - 1] === '', 'an edit of an item changed in the sheet meanwhile is refused and nothing is written');
-  ok(await c.inputValue('#edit [name=people]') === 'Dave' && await c.inputValue('#edit [name=loc]') === 'Stern',
-    'the form keeps what was typed and takes the other change: ' + await c.inputValue('#edit [name=loc]'));
+  await c.click('[data-act=review]');
+  const rv = await c.textContent('dialog.review');
+  ok(rv.includes('Otra persona cambió este artículo') && rv.includes('Stern') && rv.includes('Dave'), 'the review shows the sheet\'s change and the user\'s');
   await c.screenshot({ path: path.join(shots, '8-edit-conflict-es.png') });
-  await c.click('#edit [type=submit]');
-  await c.waitForFunction(() => !document.getElementById('edit').open);
-  ok((await col(8))[r2 - 1] === 'Dave' && (await col(4))[r2 - 1] === 'Stern', 'saving again keeps both changes');
+  await c.click('dialog.review button:has-text("Aplicar mi cambio")');
+  await settled(c);
+  ok((await col(8))[r2 - 1] === 'Dave' && (await col(4))[r2 - 1] === 'Stern', 'applying it keeps both changes');
 
-  // the item's text is changed in the sheet: the form says so instead of writing to another row
+  // the item's text is changed in the sheet: the edit is not written to another row
   await pen().click();
   await ctl('cell=' + encodeURIComponent(JSON.stringify(['Current', r2, 5, 'Windlass renamed in the sheet'])));
   await c.fill('#edit [name=people]', 'Andrew');
   const w2 = (await ctl('')).writes;
   await c.click('#edit [type=submit]');
-  await c.waitForFunction(() => /^Este artículo se cambió/.test(document.querySelector('#edit .err').textContent));
-  ok((await ctl('')).writes === w2 && await c.isDisabled('#edit [type=submit]'), 'an item renamed in the sheet is not overwritten and Save is turned off');
-  await c.click('#edit [data-act=edit-cancel]');
-  ok(!(await c.evaluate(() => document.getElementById('edit').open)) && await c.evaluate(() => window.__ma.state().data.current.some(s => s.items.some(i => i.eng === 'Windlass renamed in the sheet'))),
-    'Cancel closes the form and the list shows the sheet as it is');
+  await c.waitForSelector('[data-act=review]');
+  ok((await ctl('')).writes === w2, 'an item renamed in the sheet is not overwritten');
+  await c.click('[data-act=review]');
+  ok((await c.textContent('dialog.review')).includes('ya no está en la hoja') && await c.locator('dialog.review .rv-act button').count() === 1,
+    'the review says the item is gone and offers only Discard');
+  await c.click('dialog.review button:has-text("Descartar")');
+  ok(await c.evaluate(() => window.__ma.state().data.current.some(s => s.items.some(i => i.eng === 'Windlass renamed in the sheet'))) &&
+    (await col(8))[r2 - 1] === 'Dave', 'the list shows the sheet as it is');
+
+  // 14. offline: add, complete and reorder with no internet; sent once when back, even if an answer is lost
+  await c.click('[data-lang=en]');
+  await A.close();
+  const { ctx: O, page: o } = await newPhone(browser, tokens);
+  await o.goto(APP + '?lang=en'); await o.evaluate(() => localStorage.setItem('test.auto', 'dave')); await o.reload();
+  await o.waitForSelector('[data-act=add]');
+  await o.waitForFunction(() => navigator.serviceWorker.controller !== null || (location.reload(), false), null, { timeout: 10000 }).catch(() => {});
+  await o.waitForSelector('[data-act=add]');
+  const log0 = (await col(5)).length, logRows0 = (await ctl('col=' + encodeURIComponent(JSON.stringify(['Log', 4])))).length;
+  await O.setOffline(true); await ctl('down=1');
+  await o.click('[data-act=add]');
+  await o.fill('#edit [name=eng]', 'Offline item');
+  await o.click('#edit [type=submit]');
+  ok((await o.textContent('#toast')).includes('saved on this phone'), 'offline, the toast says the change waits on the phone');
+  // two items are called "Bilge alarm" (Capture and Ideas): complete the first; the script tells them apart by row
+  const bilge = () => o.locator('.item').filter({ has: o.locator('.desc', { hasText: /^Bilge alarm$/ }) });
+  const nBilge = await bilge().count(), cBilge = (await col(5)).filter(x => x === 'Bilge alarm').length;
+  await bilge().first().locator('[data-act=done]').click();
+  await o.click('#edit [type=submit]');
+  ok(await bilge().count() === nBilge - 1, 'a completed item leaves the list at once');
+  ok(/Offline · 2 waiting/.test(await o.textContent('#syncBtn')), 'the badge counts the waiting changes: ' + await o.textContent('#syncBtn'));
+  await o.reload(); await o.waitForSelector('.item.unsent');
+  ok(await o.locator('.item.unsent', { hasText: 'Offline item' }).count() === 1 && await bilge().count() === nBilge - 1,
+    'the waiting changes are still there after reopening offline');
+  await o.screenshot({ path: path.join(shots, '10-offline-waiting.png') });
+  ok((await col(5)).length === log0, 'nothing reached the sheet while offline');
+  await ctl('down=0&loseNext=1'); await O.setOffline(false);
+  await o.evaluate(() => window.__ma.refresh(true));
+  await o.evaluate(() => window.__ma.refresh(true));
+  await settled(o);
+  const descNow = await col(5);
+  ok(descNow.filter(x => x === 'Offline item').length === 1 && descNow.filter(x => x === 'Bilge alarm').length === cBilge - 1,
+    'back online: the item is added once and the completed one is gone from Current');
+  const logNow = (await ctl('col=' + encodeURIComponent(JSON.stringify(['Log', 4])))).map(String);
+  ok(logNow.length === logRows0 + 1 && logNow.filter(x => x === 'Bilge alarm').length === 1, 'the completed item is in the Log once, though the first answer was lost');
+  ok(await o.locator('.dot').count() === 0, 'nothing is marked as waiting any more');
 
   // English labels
   await c.click('[data-lang=en]');

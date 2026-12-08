@@ -25,24 +25,30 @@ let pass = 0; const ok = n => { pass++; console.log('ok  ' + n); };
   await page.screenshot({ path: path.join(shots, '1-list.png') });
   ok('signs in and shows the list and balance');
 
-  // add an Out entry
+  // every change is saved on the phone, then sent: wait until nothing is waiting
+  const settled = () => page.waitForFunction(() => window.__lg.box.ops().length === 0 && !window.__lg.box.syncing, null, { timeout: 15000 });
+
+  // add an Out entry: shown at once, in the sheet a moment later
   await page.click('#addFab');
   await page.fill('[name=amount]', '75.50');
   await page.click('.chip[data-acc="PHX-Cash"]');
   await page.fill('[name=notes]', 'Diesel');
   await page.screenshot({ path: path.join(shots, '2-add.png') });
   await page.click('#edit [type=submit]');
-  await page.waitForFunction(() => document.querySelector('.bal .big').textContent === '$3,493.50');
+  assert.strictEqual(await page.textContent('.bal .big'), '$3,493.50');
+  await settled();
   let s = await ctl();
   assert.deepStrictEqual(s.view[2].slice(1, 7), ['PHX-Cash', 'Diesel', 75.5, '', 3493.5, true]);
   assert.strictEqual(s.view[1].slice(0, 5).join(''), '');
   assert.strictEqual(s.formulas[2], '=if(G3=TRUE,F4+E3-D3,F4)');
+  assert.strictEqual(await page.textContent('.bal .big'), '$3,493.50');
   ok('adds an entry at the top of the sheet, balance follows');
 
   // tick Done on the pending one
   await page.click('.entry.pending .done');
   await page.waitForFunction(() => document.querySelector('.bal .big').textContent === '$3,443.50');
   assert.strictEqual(await page.locator('.pend').count(), 0);
+  await settled();
   ok('ticks Done');
 
   // edit: change the amount of the Cash/Canada entry
@@ -50,20 +56,31 @@ let pass = 0; const ok = n => { pass++; console.log('ok  ' + n); };
   await page.fill('[name=amount]', '150');
   await page.click('#edit [type=submit]');
   await page.waitForFunction(() => document.querySelector('.bal .big').textContent === '$3,448.50');
+  await settled();
+  s = await ctl();
+  assert.strictEqual(s.view.find(row => row[2] === 'Canada')[4], 150);
   ok('edits an entry');
 
-  // conflict: someone edits the same row in the sheet while the form is open
+  // conflict: someone edits the same row in the sheet while the form is open. The change is not made but kept for review.
   await page.click('.entry:has-text("Canada") .body');
   s = await ctl();
   const r = s.view.findIndex(row => row[2] === 'Canada') + 1;
   await ctl('handEdit=' + encodeURIComponent(JSON.stringify([r, 3, 'Canada trip'])));
   await page.fill('[name=amount]', '160');
   await page.click('#edit [type=submit]');
-  await page.waitForSelector('#edit .err:not([hidden])');
-  assert.match(await page.textContent('#edit .err'), /changed in the sheet/);
-  await page.click('[data-act=edit-cancel]');
+  await page.waitForSelector('[data-act=review]');
   await page.waitForSelector('.entry:has-text("Canada trip")');
-  ok('refuses an edit when the sheet changed meanwhile');
+  assert.strictEqual((await ctl()).view[r - 1][4], 150, 'the sheet keeps its value until the user decides');
+  await page.click('[data-act=review]');
+  const rv = await page.textContent('dialog.review');
+  assert.match(rv, /Canada trip/); assert.match(rv, /\$160/);
+  await page.screenshot({ path: path.join(shots, '4-review.png') });
+  await page.click('dialog.review button:has-text("Apply my change to it")');
+  await settled();
+  s = await ctl();
+  assert.deepStrictEqual([s.view[r - 1][2], s.view[r - 1][4]], ['Canada trip', 160], 'the user\'s amount on top of the sheet\'s new notes');
+  assert.strictEqual(await page.locator('[data-act=review]').count(), 0);
+  ok('a change that clashes with a sheet edit waits for review, then is applied on top of it');
 
   // account filter + totals
   await page.selectOption('#accountSel', 'Crew A');
@@ -82,19 +99,42 @@ let pass = 0; const ok = n => { pass++; console.log('ok  ' + n); };
   await page.click('.entry:has-text("Diesel") .body');
   await page.click('[data-act=delete]');
   await page.waitForFunction(n => document.querySelectorAll('.entry').length === n - 1, before);
+  await settled();
   s = await ctl();
   s.view.slice(2).forEach(row => { if (row[1]) assert.strictEqual(typeof row[5], 'number'); });
-  assert.strictEqual(await page.textContent('.bal .big'), '$3,524');
+  assert.strictEqual(await page.textContent('.bal .big'), '$3,534');
   ok('deletes an entry and the balance formulas stay whole');
 
-  // offline: shows the saved copy, no edits
-  await ctl('down=1');
+  // offline: shows the saved copy, and changes wait on the phone
+  await ctl('down=1'); await ctx.setOffline(true);
   await page.reload();
   await page.waitForSelector('.entry');
-  await page.click('#syncBtn');
+  await page.click('#addFab');
+  await page.fill('[name=amount]', '20');
+  await page.fill('[name=account]', 'Ice');
+  await page.click('#edit [type=submit]');
+  assert.strictEqual(await page.textContent('.bal .big'), '$3,514');
+  await page.click('.entry:has-text("Crew A") .done >> nth=0');
   await page.waitForSelector('.pill.warn');
-  await ctl('down=0');
-  ok('shows the saved copy when the sheet cannot be reached');
+  assert.match(await page.textContent('#syncBtn'), /Offline · 2 waiting/);
+  await page.reload();   // still offline: the app and the waiting changes come back
+  await page.waitForSelector('.entry:has-text("Ice") .dot');
+  assert.match(await page.textContent('#syncBtn'), /2 waiting/);
+  await page.screenshot({ path: path.join(shots, '5-offline.png') });
+  s = await ctl();
+  assert.ok(!s.view.some(row => row[1] === 'Ice'), 'nothing reached the sheet while offline');
+  ok('offline: changes are kept on the phone, across a reload');
+
+  // back online, but the answer to the first send is lost: the app sends again, the sheet makes each change once
+  await ctl('down=0&loseNext=1'); await ctx.setOffline(false);
+  await page.evaluate(() => window.__lg.refresh(true));
+  await page.evaluate(() => window.__lg.refresh(true));
+  await settled();
+  s = await ctl();
+  assert.strictEqual(s.view.filter(row => row[1] === 'Ice').length, 1, 'the new entry is in the sheet once');
+  assert.strictEqual(await page.locator('.entry:has-text("Ice")').count(), 1);
+  assert.strictEqual(await page.locator('.dot').count(), 0);
+  ok('back online: waiting changes are made once, even when an answer is lost');
 
   // a viewer sees it read-only
   const v = await browser.newContext({ viewport: { width: 390, height: 844 } });

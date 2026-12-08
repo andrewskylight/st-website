@@ -62,6 +62,13 @@
   labelled `Name — ENG` / `Nombre — ESP`
 - After changing index.html or adding pages, run `python build-app.py` so the offline copy (`sw.js`) picks them up
 
+## google-sheet (shared code of the web apps)
+
+- `google-sheet/` holds what SuperValue, Ledger and Maintenance share: sign-in (`google-sheet.js`, `SheetAccess.gs`),
+  saving offline (`offline-sync.js`) and the service worker (`app-sw.js`). See `google-sheet/README.md`
+- Never copy these files into an app folder. A change to `SheetAccess.gs` needs `node deploy.js` in each app's `gas/`
+- When an app's files change, bump its version (`app-version` meta, `VERSION` in app.js, cache name in `sw.js`)
+
 ## maintenance
 
 - The maintenance list is a web app: `maintenance/index.html` (`?lang=en` / `?lang=es`), reading the Google Sheet "Maintenance" (tabs Current, Log, Translations). Setup and deployment: `maintenance/SETUP.md`
