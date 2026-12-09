@@ -2,6 +2,7 @@
 // (fresh for each run), then `node test/e2e-phx.js`. Set CHROME=<path> to use an installed Chrome. Screenshots: test/shots/.
 require('./phone');
 const { chromium } = require('playwright');
+const D = require('../dates');
 const assert = require('assert'), fs = require('fs'), path = require('path');
 const APP = 'http://localhost:' + (process.env.PORT || 8080) + '/';
 const CTL = 'http://localhost:' + (Number(process.env.PORT || 8080) + 11) + '/__ctl';
@@ -48,6 +49,7 @@ let pass = 0; const ok = n => { pass++; console.log('ok  ' + n); };
   assert.strictEqual(await page.inputValue('#pigForm [name=ppl]'), '15');
   assert.match(await page.textContent('ul.stripe'), /Chiara Padovani/);
   await page.fill('#pigForm [name=date]', TODAY);
+  assert.strictEqual(await page.textContent('#pigForm .dshow'), D.date(TODAY));   // shown dd-Mon-yy
   await page.fill('#pigForm [name=ppl]', '4');
   assert.strictEqual(await page.isVisible('#pigForm .unsaved'), true);
   await page.click('#pigForm [data-act=pig-save]');
@@ -135,6 +137,7 @@ let pass = 0; const ok = n => { pass++; console.log('ok  ' + n); };
   await page.click('[data-section=ledger]');
   assert.strictEqual(await page.textContent('#tabs [data-tab=pending]'), 'Pendientes');
   await page.waitForSelector('.entry:has-text("Pig Lovers")');
+  assert.match(await page.textContent('.day h2'), /^(Dom|Lun|Mar|Mié|Jue|Vie|Sáb) \d\d-(Ene|Feb|Mar|Abr|May|Jun|Jul|Ago|Sep|Oct|Nov|Dic)-\d\d$/);
   await page.screenshot({ path: path.join(shots, 'phx-5-es.png') });
   ok('Spanish menus, entries as written');
 

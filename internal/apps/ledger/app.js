@@ -14,7 +14,7 @@
 (function () {
   'use strict';
 
-  var VERSION = '1.4.0';
+  var VERSION = '1.5.0';
   var CFG = window.APP_CONFIG || {};
   var FIRST_ROW = 3;   // a new entry goes to this sheet row (row 2 is the sheet's blank entry row)
   var BOOK_DEFS = (CFG.books || [{ id: 'andrew', name: 'Andrew', scriptUrl: CFG.scriptUrl }]).map(function (d) {
@@ -133,7 +133,6 @@
     if (v) Object.keys(v).forEach(function (x) { s = s.split('{' + x + '}').join(v[x]); });
     return s;
   }
-  function loc() { return U.lang === 'es' ? 'es' : 'en-US'; }
 
   // ---------- helpers ----------
   var $ = function (s, r) { return (r || document).querySelector(s); };
@@ -154,16 +153,18 @@
   function counted(e) { return e && e.done ? amountOf(e) : 0; }   // what it adds to the balance
   function pad(n) { return (n < 10 ? '0' : '') + n; }
   function today() { var d = new Date(); return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); }
-  function parseYmd(s) { var m = String(s || '').match(/^(\d{4})-(\d{2})-(\d{2})$/); return m ? new Date(+m[1], m[2] - 1, +m[3]) : null; }
-  function fmtDay(s) {
-    var d = parseYmd(s); if (!d) return s || t('noDate');
-    var o = { weekday: 'short', month: 'short', day: 'numeric' };
-    if (d.getFullYear() !== new Date().getFullYear()) o.year = 'numeric';
-    return d.toLocaleDateString(loc(), o);
+  var D = window.LedgerDates;   // dates.js: dd-Mon-yy, the sheet's dd-mmm-yy
+  function fmtDay(s) { return D.day(s, U.lang) || s || t('noDate'); }       // Tue 09-Dec-26
+  function fmtTime(ts) { return D.time(ts, U.lang); }                       // 09-Dec-26 3:45 PM
+  /** A native date picker (value yyyy-mm-dd) that shows its date as dd-Mon-yy: the field's own text is hidden
+   *  and a span on top shows it (dfieldSync keeps it current). Tapping still opens the phone's picker. */
+  function dateField(name, value, ro) {
+    return '<span class="dfield"><input name="' + name + '" type="date" value="' + esc(value) + '"' + (ro || '') + '>' +
+      '<span class="dshow" aria-hidden="true">' + esc(D.date(value, U.lang) || 'dd-mmm-yy') + '</span></span>';
   }
-  function fmtTime(ts) {
-    var d = new Date(ts);
-    return d.toLocaleDateString(loc(), { month: 'short', day: 'numeric' }) + ' ' + d.toLocaleTimeString(loc(), { hour: 'numeric', minute: '2-digit' });
+  function dfieldSync(el) {
+    var s = el && el.parentNode && el.parentNode.classList.contains('dfield') && el.nextElementSibling;
+    if (s) s.textContent = D.date(el.value, U.lang) || 'dd-mmm-yy';
   }
   function ago(ts) {
     if (!ts) return t('notYet');
@@ -588,7 +589,7 @@
     var qs = queued(B, 'pigStripe'), ql = queued(B, 'pigLog');
     var h = pigPending(B) ? '<div class="banner"><span>' + esc(t('phxWaiting')) + '</span></div>' : '';
     h += '<form class="card pig" id="pigForm" novalidate><h2>' + esc(t('pigDay')) + '</h2>' +
-      '<div class="two"><label>' + esc(t('date')) + '<input name="date" type="date" value="' + esc(d.date) + '"' + ro + '></label>' +
+      '<div class="two"><label>' + esc(t('date')) + dateField('date', d.date, ro) + '</label>' +
       '<label>' + esc(t('pigPpl')) + '<input name="ppl" type="text" inputmode="numeric" autocomplete="off" value="' + esc(d.ppl) + '"' + ro + '></label></div>' +
       '<label>' + esc(t('pigCard')) + '<span class="with"><input name="cardGross" type="text" inputmode="decimal" autocomplete="off" value="' + esc(d.cardGross) + '"' + ro + '>' +
       (ed ? '<button type="button" class="btn small" data-act="pig-stripe"' + dis(qs) + '>' + esc(qs ? t('queuedW') : t('pigStripe')) + '</button>' : '') + '</span></label>' +
@@ -789,7 +790,7 @@
         '<label class="o"><input type="radio" name="dir" value="out"' + (dir === 'out' ? ' checked' : '') + '><span>' + esc(t('outDr')) + '</span></label>' +
         '<label class="i"><input type="radio" name="dir" value="in"' + (dir === 'in' ? ' checked' : '') + '><span>' + esc(t('inCr')) + '</span></label></div>' +
       '<div class="two"><label>' + esc(t('amount')) + '<input name="amount" type="text" inputmode="decimal" autocomplete="off" placeholder="0" value="' + esc(amt) + '"></label>' +
-      '<label>' + esc(t('date')) + '<input name="date" type="date" value="' + esc(e ? e.date : today()) + '"></label></div>' +
+      '<label>' + esc(t('date')) + dateField('date', e ? e.date : today()) + '</label></div>' +
       '<label>' + esc(t('account')) + ' *<input name="account" list="dl-acc" autocomplete="off" value="' + esc(e ? e.account : '') + '"></label>' +
       (e ? '' : '<div class="chips">' + recent.map(function (a) { return '<button type="button" class="chip" data-act="acc" data-acc="' + esc(a.name) + '">' + esc(a.name) + '</button>'; }).join('') + '</div>') +
       '<label>' + esc(t('notes')) + '<input name="notes" autocomplete="off" value="' + esc(e ? e.notes : '') + '"></label>' +
@@ -955,8 +956,10 @@
     ev.preventDefault();
     if (pigSaveFirst()) savedToast(t('saved'));
   });
+  document.addEventListener('change', function (ev) { if (ev.target.type === 'date') dfieldSync(ev.target); });
   document.addEventListener('input', function (ev) {
     var el = ev.target;
+    if (el.type === 'date') dfieldSync(el);
     if (el.form && el.form.id === 'pigForm' && B) {
       B.pigDraft = pigRead(el.form);
       var dirty = pigDirty(), u = $('#pigForm .unsaved'), s = $('#pigForm [data-act=pig-save]');
