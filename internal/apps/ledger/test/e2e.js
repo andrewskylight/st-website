@@ -2,6 +2,7 @@
 // then `node test/e2e.js`. Set CHROME=<path> to use an installed Chrome. Screenshots go to test/shots/.
 require('./phone');
 const { chromium } = require('playwright');
+const D = require('../dates');
 const assert = require('assert'), fs = require('fs'), path = require('path');
 const APP = 'http://localhost:' + (process.env.PORT || 8080) + '/';
 const CTL = 'http://localhost:' + (Number(process.env.PORT || 8080) + 10) + '/__ctl';
@@ -24,6 +25,8 @@ let pass = 0; const ok = n => { pass++; console.log('ok  ' + n); };
   assert.strictEqual(await page.locator('.entry').count(), 10);
   await page.screenshot({ path: path.join(shots, '1-list.png') });
   ok('signs in and shows the list and balance');
+  assert.strictEqual(await page.textContent('.day h2'), 'Sun 06-Dec-26');   // dd-Mon-yy, like the sheet's dd-mmm-yy
+  ok('day headings show dd-Mon-yy');
 
   // every change is saved on the phone, then sent: wait until nothing is waiting
   const settled = () => page.waitForFunction(() => window.__lg.box.ops().length === 0 && !window.__lg.box.syncing, null, { timeout: 15000 });
@@ -33,6 +36,10 @@ let pass = 0; const ok = n => { pass++; console.log('ok  ' + n); };
   await page.fill('[name=amount]', '75.50');
   await page.click('.chip[data-acc="PHX-Cash"]');
   await page.fill('[name=notes]', 'Diesel');
+  assert.strictEqual(await page.textContent('#edit .dshow'), D.date(new Date()));
+  await page.fill('#edit [name=date]', '2026-12-07');
+  assert.strictEqual(await page.textContent('#edit .dshow'), '07-Dec-26');
+  assert.strictEqual(await page.inputValue('#edit [name=date]'), '2026-12-07');   // the value stays yyyy-mm-dd
   await page.screenshot({ path: path.join(shots, '2-add.png') });
   await page.click('#edit [type=submit]');
   assert.strictEqual(await page.textContent('.bal .big'), '$3,493.50');

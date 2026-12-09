@@ -71,6 +71,7 @@ Home Screen / ⋮ → Install app), open it from the icon and **Sign in with Goo
 
 ## Tests
 
+- `node test/dates-unit.js`: the date format shown in the app (dd-Mon-yy, `dates.js`).
 - `node test/unit.js`: the sheet script (add, Done, edit, conflicts, delete, formulas, access) on a fake sheet.
 - `node test/phx-unit.js`: the PHX book's script (Pig Lovers, Stripe, Log it, Cash count, Crew tips) on a fake PHX-Cash
   sheet with a fake Stripe, using copies of the sheet's own files (`test/phx-sheet-script/`).
