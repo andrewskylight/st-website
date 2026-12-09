@@ -70,3 +70,8 @@ Before leaving for the store, open the app once so it has the latest list.
 `node test/server.js` runs the app on :8080 and a fake Apps Script on :8090 (the real `SheetAccess.gs` and
 `SuperValueApp.gs` on `test/entrada.csv`, an export of the Entrada tab that is kept out of git). Then run any `test/e2e*.js` (Playwright; set `CHROME=<path>` to use
 an installed Chrome). Google sign-in is faked by `test/phone.js`. Restart the server between test files.
+
+To run them all: `node test/run-all.js` in this folder. It starts a fresh `test/server.js` for each
+`e2e*.js` file, prints PASS/FAIL per file and a summary, and exits non-zero if any failed. `node test/run-all.js quick add`
+runs only the files whose names contain those words; `-v` shows each test's full output. Stop any server you started
+yourself first: it needs ports 8080 and 8090 free.
