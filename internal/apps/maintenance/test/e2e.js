@@ -482,6 +482,48 @@ async function newPhone(browser, tokens) {
   ok((await o.locator('.item').filter({ has: o.locator('.desc', { hasText: pDesc }) }).first().locator('.ppl').textContent()).includes(pPpl),
     'the item itself keeps its own people');
 
+  // 17. Log tab, "Add new item": work that was never on Current goes straight into the Log, today unless changed
+  await o.click('[data-tab=log]');
+  const cur0 = await col(5), logRowsA = (await logEng()).length;
+  await O.setOffline(true); await ctl('down=1');
+  await o.click('[data-act=logadd]');
+  const todayIso = await o.evaluate(() => { const d = new Date(), p = n => String(n).padStart(2, '0'); return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()); });
+  ok(await o.textContent('#edit h2') === 'Log work done' && await o.inputValue('#edit [name=date]') === todayIso &&
+    await o.locator('#edit [name=sec]').count() === 0 && await o.locator('#edit [name=parts]').count() === 0,
+    'the add form, with today picked and no section or needs-parts');
+  await o.click('#edit [type=submit]');
+  ok(await o.textContent('#edit .err') === 'Write a description in English or Spanish.', 'a description is still required');
+  await o.fill('#edit [name=eng]', 'Replaced fresh water pump fuse');
+  await o.fill('#edit [name=system]', 'Electrical');
+  await o.fill('#edit [name=people]', 'Reidel');
+  await o.screenshot({ path: path.join(shots, '13-log-add.png') });
+  await o.click('#edit [type=submit]');
+  const nl = o.locator('#log .item.unsent').filter({ has: o.locator('.desc', { hasText: 'Replaced fresh water pump fuse' }) });
+  ok(await nl.count() === 1 && (await nl.locator('.ppl').textContent()).includes('Reidel'), 'the entry shows in the Log at once, marked as waiting');
+  // fix a typo before it is sent: the pencil opens the same form with what was typed
+  await nl.locator('[data-act=logaddedit]').click();
+  ok(await o.inputValue('#edit [name=eng]') === 'Replaced fresh water pump fuse' && await o.inputValue('#edit [name=people]') === 'Reidel', 'a waiting entry opens again to fix it');
+  await o.fill('#edit [name=people]', 'Reidel, Juan');
+  await o.click('#edit [type=submit]');
+  ok(/Offline · 1 waiting/.test(await o.textContent('#syncBtn')), 'still one change waiting: ' + await o.textContent('#syncBtn'));
+  await ctl('down=0&loseNext=1'); await O.setOffline(false);
+  await o.evaluate(() => window.__ma.refresh(true));
+  await o.evaluate(() => window.__ma.refresh(true));
+  await settled(o);
+  const leA = await logEng(), ia = leA.indexOf('Replaced fresh water pump fuse');
+  ok(leA.length === logRowsA + 1 && ia >= 0 && leA.filter(x => x === 'Replaced fresh water pump fuse').length === 1, 'back online: one Log row, though the first answer was lost');
+  ok((await lcol(7))[ia] === 'Reidel, Juan' && (await lcol(6))[ia] === await o.evaluate(() => { const d = new Date(), p = n => String(n).padStart(2, '0'); return p(d.getMonth() + 1) + '/' + p(d.getDate()) + '/' + String(d.getFullYear()).slice(2); }),
+    'the Log row has who did it and today\'s Date-Comp');
+  ok(JSON.stringify(await col(5)) === JSON.stringify(cur0), 'the Current tab is not touched');
+  // Spanish labels
+  await o.click('[data-lang=es]');
+  ok((await o.textContent('[data-act=logadd]')).includes('Agregar artículo'), 'the button in Spanish');
+  await o.click('[data-act=logadd]');
+  ok(await o.textContent('#edit h2') === 'Registrar trabajo hecho' && (await o.textContent('#edit')).includes('Hecho por'), 'the form in Spanish');
+  await o.screenshot({ path: path.join(shots, '14-log-add-es.png') });
+  await o.keyboard.press('Escape');
+  await o.click('[data-lang=en]');
+
   await browser.close();
   console.log(fails ? fails + ' FAILED' : 'ALL PASSED');
   process.exit(fails ? 1 : 0);

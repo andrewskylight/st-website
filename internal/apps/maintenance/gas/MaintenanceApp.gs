@@ -2,8 +2,9 @@
  * Maintenance app — data endpoint for the "Maintenance" sheet.
  * Reads everything (doGet). People who can edit the sheet can also, from the app (doPost):
  * reorder the items of a Current section, add a new item to a section, edit an item, mark an
- * item completed (its row moves from Current to the top of Log, with the day it was done), and log
- * progress on an item (an entry at the top of Log, the item stays in Current).
+ * item completed (its row moves from Current to the top of Log, with the day it was done), log
+ * progress on an item (an entry at the top of Log, the item stays in Current), and log work that was
+ * never a Current item (an entry at the top of Log only).
  *
  * Signing in, sessions, "only people the sheet is shared with" and the web endpoint itself come from
  * the shared SheetAccess.gs (internal/google-sheet/). This file only has what is special to Maintenance:
@@ -69,8 +70,11 @@ var MA_COLUMNS = {
  *   { action: 'logEdit', logRow, was, item }  changes a Log row. was / item: eng, spa, system, component, loc,
  *       people, done (as the app read them); item.date = 'yyyy-mm-dd' sets a new Date-Comp (no future days).
  *       The Log row is `logRow`, not `row`, so Current inserts and deletes earlier in the batch don't move it;
- *       a Log row inserted earlier in the same batch (complete / progress) does, see MA_LOG_INSERTS. A refused one
- * carries `now` (the item as the sheet has it now) or `gone`, and the phone asks its user what to do with it.
+ *       a Log row inserted earlier in the same batch (complete / progress / logAdd) does, see MA_LOG_INSERTS.
+ *   { action: 'logAdd', item: { eng, spa, system, component, loc, people }, date: 'yyyy-mm-dd' }
+ *       work done that was never on the Current tab: a new entry at the top of Log with that Date-Comp
+ *       (no future days). Current is not touched. Nothing in the sheet can make it stale, so it is never 'changed'.
+ * A refused one carries `now` (the item as the sheet has it now) or `gone`, and the phone asks its user what to do with it.
  */
 var SHEET_APP = {
   sessionProperty: 'MA_SESSION_KEY',   // kept from before the split, so phones stay signed in
@@ -82,7 +86,8 @@ var SHEET_APP = {
     add: function (body) { return { row: maAdd_(body), current: maReadCurrent_() }; },
     edit: function (body) { return { row: maEdit_(body), current: maReadCurrent_() }; },
     complete: function (body) { maComplete_(body); return { current: maReadCurrent_(), log: maReadLog_() }; },
-    progress: function (body) { maProgress_(body); return { current: maReadCurrent_(), log: maReadLog_() }; }
+    progress: function (body) { maProgress_(body); return { current: maReadCurrent_(), log: maReadLog_() }; },
+    logAdd: function (body) { maLogAdd_(body); return { current: maReadCurrent_(), log: maReadLog_() }; }
   },
   // changes saved on the phone, sent in a batch (SheetAccess saBatch_); the answer is the fresh read
   ops: {
@@ -96,6 +101,7 @@ var SHEET_APP = {
     },
     complete: function (op) { return { shifts: [{ at: maComplete_(op) + 1, by: -1 }] }; },
     progress: function (op) { maProgress_(op); },
+    logAdd: function (op) { maLogAdd_(op); },   // a Log row only: Current rows don't move
     'delete': function (op) { return { shifts: [{ at: maDelete_(op) + 1, by: -1 }] }; },
     logEdit: function (op) {
       try { maLogEdit_(op); } catch (err) {   // someone already made the same change in the sheet: nothing left to do
@@ -376,14 +382,10 @@ function maToLog_(req, keep) {
   try {
     var sh = saTab_(MA_TABS.current), logSh = saTab_(MA_TABS.log);
     var grid = saGrid_(MA_TABS.current), cols = maColumns_(grid[0] || []);
-    var logCols = maColumns_(saGrid_(MA_TABS.log)[0] || []);
-    if (logCols.eng === undefined) throw saErr_('setup', 'Column "Desc-ENG" not found in ' + MA_TABS.log);
-    if (logCols.done === undefined) throw saErr_('setup', 'Column "Date-Comp" not found in ' + MA_TABS.log);
+    var logCols = maLogCols_();
     var cur = maFindUnchanged_(Number(req.row), was, cols);
     var src = grid[cur.row - 1] || [];
-    // under the headers, taking the formatting of the row below (the newest entry) rather than the headers'
-    if (logSh.getLastRow() >= 2) logSh.insertRowBefore(2); else logSh.insertRowAfter(1);
-    MA_LOG_INSERTS++;
+    maNewLogRow_(logSh);
     Object.keys(MA_COLUMNS).forEach(function (f) {
       if (logCols[f] === undefined) return;
       var v = f === 'done' ? done : f === 'people' && by !== null ? by : cols[f] === undefined ? '' : saClean_(src[cols[f]]);
@@ -393,6 +395,41 @@ function maToLog_(req, keep) {
     if (!keep) sh.deleteRow(cur.row);
     SpreadsheetApp.flush();
     return cur.row;
+  } finally { lock.releaseLock(); }
+}
+
+/** A new empty row 2 in Log (under the headers, taking the formatting of the row below, the newest entry, rather than the headers'). */
+function maNewLogRow_(logSh) {
+  if (logSh.getLastRow() >= 2) logSh.insertRowBefore(2); else logSh.insertRowAfter(1);
+  MA_LOG_INSERTS++;
+}
+
+/** The Log columns, or a 'setup' error if Desc-ENG or Date-Comp is missing. */
+function maLogCols_() {
+  var logCols = maColumns_(saGrid_(MA_TABS.log)[0] || []);
+  if (logCols.eng === undefined) throw saErr_('setup', 'Column "Desc-ENG" not found in ' + MA_TABS.log);
+  if (logCols.done === undefined) throw saErr_('setup', 'Column "Date-Comp" not found in ' + MA_TABS.log);
+  return logCols;
+}
+
+/**
+ * Work done that was never on the Current tab: a new entry at the top of Log with the app's descriptions, details,
+ * people (who did it) and Date-Comp. Current is not touched. Returns the Log row (2).
+ */
+function maLogAdd_(req) {
+  var it = maCleanItem_(req.item), done = maDoneDate_(req.date);
+  if (!it.eng && !it.spa) throw saErr_('bad_request', 'Desc-ENG or Desc-SPA is required');
+  var lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    var logSh = saTab_(MA_TABS.log), logCols = maLogCols_();
+    maNewLogRow_(logSh);
+    ['eng', 'spa', 'system', 'component', 'loc', 'people'].forEach(function (f) {
+      if (logCols[f] !== undefined && it[f] !== '') logSh.getRange(2, logCols[f] + 1).setValue(it[f]);
+    });
+    logSh.getRange(2, logCols.done + 1).setValue(done);
+    SpreadsheetApp.flush();
+    return 2;
   } finally { lock.releaseLock(); }
 }
 
