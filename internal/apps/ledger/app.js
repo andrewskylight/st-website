@@ -78,7 +78,7 @@
       pigLogged: 'Logged in PigL-Log and PHX-Cash.', pigNotLogged: 'Not logged yet.', pigConfirmLog: 'Log the day {d}?\nWrites PigL-Log, the WhatsApp messages and the Pig Lovers entry in PHX-Cash.',
       pigConfirmNew: 'Start a new day on {d}?\nThe Stripe list and messages of {old} are cleared (they stay in PigL-Log if the day was logged).',
       pigMsgs: 'WhatsApp messages', copy: 'Copy', copied: 'Copied', whatsapp: 'WhatsApp', whatsappBiz: 'WhatsApp Business', pigSaved: 'Saved in the sheet', pigStripeDone: '{n} Stripe payment(s) for the day',
-      pigLoggedToast: 'Logged', pigUnsaved: 'Not saved yet', pigNeedPpl: 'Write the number of people.',
+      pigLoggedToast: 'Logged', pigUnsaved: 'Not saved yet', pigNeedPpl: 'Write the number of people.', pigPrevDay: 'Previous day', pigNextDay: 'Next day',
       cashTotal: 'Total', cashRow: 'Count {n}', cashClear: 'Clear all', cashConfirmClear: 'Clear every count?', cashSaved: 'Count saved',
       tips: 'Check crew tips', tipsTitle: 'Crew tips (Stripe, last 3 days)', tipsStripe: 'Stripe', tipsSheet: 'PHX-Cash', tipsAdded: 'Added',
       tipsNone: 'PHX-Cash matches Stripe. Nothing added.', tipsSome: '{n} pending entry(ies) added to PHX-Cash. Tick Done once the tips are paid out.'
@@ -122,7 +122,7 @@
       pigLogged: 'Registrado en PigL-Log y PHX-Cash.', pigNotLogged: 'Aún no registrado.', pigConfirmLog: '¿Registrar el día {d}?\nEscribe PigL-Log, los mensajes de WhatsApp y la entrada Pig Lovers en PHX-Cash.',
       pigConfirmNew: '¿Empezar un día nuevo el {d}?\nSe borran la lista de Stripe y los mensajes del {old} (quedan en PigL-Log si el día se registró).',
       pigMsgs: 'Mensajes de WhatsApp', copy: 'Copiar', copied: 'Copiado', whatsapp: 'WhatsApp', whatsappBiz: 'WhatsApp Business', pigSaved: 'Guardado en la hoja', pigStripeDone: '{n} pago(s) de Stripe del día',
-      pigLoggedToast: 'Registrado', pigUnsaved: 'Sin guardar', pigNeedPpl: 'Escribe el número de personas.',
+      pigLoggedToast: 'Registrado', pigUnsaved: 'Sin guardar', pigNeedPpl: 'Escribe el número de personas.', pigPrevDay: 'Día anterior', pigNextDay: 'Día siguiente',
       cashTotal: 'Total', cashRow: 'Conteo {n}', cashClear: 'Borrar todo', cashConfirmClear: '¿Borrar todos los conteos?', cashSaved: 'Conteo guardado',
       tips: 'Revisar propinas', tipsTitle: 'Propinas (Stripe, últimos 3 días)', tipsStripe: 'Stripe', tipsSheet: 'PHX-Cash', tipsAdded: 'Añadido',
       tipsNone: 'PHX-Cash coincide con Stripe. No se añadió nada.', tipsSome: '{n} entrada(s) pendiente(s) añadida(s) a PHX-Cash. Marca Hecho cuando se paguen las propinas.'
@@ -154,6 +154,7 @@
   function counted(e) { return e && e.done ? amountOf(e) : 0; }   // what it adds to the balance
   function pad(n) { return (n < 10 ? '0' : '') + n; }
   function today() { var d = new Date(); return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); }
+  function addDays(s, n) { var d = parseYmd(s) || new Date(); d.setDate(d.getDate() + n); return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); }
   function parseYmd(s) { var m = String(s || '').match(/^(\d{4})-(\d{2})-(\d{2})$/); return m ? new Date(+m[1], m[2] - 1, +m[3]) : null; }
   function fmtDay(s) {
     var d = parseYmd(s); if (!d) return s || t('noDate');
@@ -574,6 +575,29 @@
     var p = pigBase(B);
     return B.pigDraft || { date: p.date || today(), ppl: p.ppl, cardGross: p.cardGross };
   }
+  /** On opening the app (and on coming back to it on a later day) Pig Lovers goes to today: a day that is not the
+   *  sheet's starts with 0 people and no card payments. It is only typed in (not saved) until Save, like a date
+   *  picked by hand. Once a day per book, so a day picked with the arrows stays; `auto` drafts follow the sheet
+   *  until touched (the copy kept on the phone may be older than the sheet, which may already be on today). */
+  function pigToToday(b) {
+    if (!b.S.data || !b.S.data.pig || !b.S.data.canEdit) return;
+    var now = today(), d = b.pigDraft;
+    if (b.pigTodayChecked === now && !(d && d.auto)) return;
+    b.pigTodayChecked = now;
+    var p = pigBase(b);
+    if (p.date === now) { if (d && (d.auto || d.date !== now)) b.pigDraft = null; }
+    else if (!d || d.auto || d.date !== now) b.pigDraft = { date: now, ppl: 0, cardGross: '', auto: true };
+  }
+  /** Another day picked (arrows or the date box): the sheet's day shows the sheet's inputs; leaving it starts at 0. */
+  function pigSetDate(ymd) {
+    var cur = pigNow(), p = pigBase(B);   // the draft has the typing but not the new date (date: on change only)
+    var d = ymd === p.date ? { date: ymd, ppl: p.ppl, cardGross: p.cardGross }
+      : cur.date === p.date ? { date: ymd, ppl: 0, cardGross: '' }
+      : { date: ymd, ppl: cur.ppl, cardGross: cur.cardGross };
+    B.pigDraft = d;
+    if (!pigDirty()) B.pigDraft = null;
+    render();
+  }
   function pigDirty(b) {
     b = b || B;
     var p = pigBase(b), d = b.pigDraft;
@@ -582,14 +606,18 @@
   function pigPending(b) { return queued(b, 'pigSave') + queued(b, 'pigStripe') + queued(b, 'pigLog'); }
   function kv(label, value, cls) { return '<div class="kv' + (cls ? ' ' + cls : '') + '"><span>' + esc(label) + '</span><strong>' + esc(value) + '</strong></div>'; }
   function pigHtml() {
+    pigToToday(B);
     var p = B.S.data.pig || {}, d = pigNow(), ed = canEdit();
     var dis = function (x) { return (!ed || x) ? ' disabled' : ''; };
     var ro = ed ? '' : ' readonly';
     var qs = queued(B, 'pigStripe'), ql = queued(B, 'pigLog');
     var h = pigPending(B) ? '<div class="banner"><span>' + esc(t('phxWaiting')) + '</span></div>' : '';
     h += '<form class="card pig" id="pigForm" novalidate><h2>' + esc(t('pigDay')) + '</h2>' +
-      '<div class="two"><label>' + esc(t('date')) + '<input name="date" type="date" value="' + esc(d.date) + '"' + ro + '></label>' +
-      '<label>' + esc(t('pigPpl')) + '<input name="ppl" type="text" inputmode="numeric" autocomplete="off" value="' + esc(d.ppl) + '"' + ro + '></label></div>' +
+      '<label for="pigDate">' + esc(t('date')) + '</label><div class="with day">' +
+      (ed ? '<button type="button" class="btn arrow" data-act="pig-day" data-n="-1" aria-label="' + esc(t('pigPrevDay')) + '">‹</button>' : '') +
+      '<input id="pigDate" name="date" type="date" value="' + esc(d.date) + '"' + ro + '>' +
+      (ed ? '<button type="button" class="btn arrow" data-act="pig-day" data-n="1" aria-label="' + esc(t('pigNextDay')) + '">›</button>' : '') + '</div>' +
+      '<label>' + esc(t('pigPpl')) + '<input name="ppl" type="text" inputmode="numeric" autocomplete="off" value="' + esc(d.ppl) + '"' + ro + '></label>' +
       '<label>' + esc(t('pigCard')) + '<span class="with"><input name="cardGross" type="text" inputmode="decimal" autocomplete="off" value="' + esc(d.cardGross) + '"' + ro + '>' +
       (ed ? '<button type="button" class="btn small" data-act="pig-stripe"' + dis(qs) + '>' + esc(qs ? t('queuedW') : t('pigStripe')) + '</button>' : '') + '</span></label>' +
       (ed ? '<div class="pigsave"><span class="unsaved"' + (pigDirty() ? '' : ' hidden') + '>' + esc(t('pigUnsaved')) + '</span>' +
@@ -925,6 +953,7 @@
     else if (what === 'info-close') $('#info').close();
     else if (what === 'tips') crewTips();
     else if (what === 'tips-last') { if (B.S.data && B.S.data.tipsLast) showTips(B.S.data.tipsLast); }
+    else if (what === 'pig-day') pigSetDate(addDays(pigNow().date, Number(a.dataset.n)));
     else if (what === 'pig-stripe') {
       if (pigSaveFirst()) { queue(B, { action: 'pigStripe', date: pigNow().date }); if (!online()) savedToast(t('saved')); }
     }
@@ -958,6 +987,7 @@
   document.addEventListener('input', function (ev) {
     var el = ev.target;
     if (el.form && el.form.id === 'pigForm' && B) {
+      if (el.name === 'date') return;   // on change (pigSetDate)
       B.pigDraft = pigRead(el.form);
       var dirty = pigDirty(), u = $('#pigForm .unsaved'), s = $('#pigForm [data-act=pig-save]');
       if (u) u.hidden = !dirty;
@@ -978,6 +1008,12 @@
       var sv = $('[data-act=cash-save]'); if (sv) sv.disabled = !B.cashDraft;
     }
   });
+  document.addEventListener('change', function (ev) {
+    var el = ev.target;
+    if (el.name === 'date' && el.form && el.form.id === 'pigForm' && B && /^\d{4}-\d{2}-\d{2}$/.test(el.value)) pigSetDate(el.value);
+  });
+  // back to the app on a later day: Pig Lovers goes to today (pigToToday)
+  document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible' && B && section() === 'pig') render(); });
   document.addEventListener('keydown', function (ev) {
     if ((ev.key === 'Enter' || ev.key === ' ') && ev.target.matches('.body[data-act=open]')) { ev.preventDefault(); openEditor(ev.target.dataset.row); }
   });

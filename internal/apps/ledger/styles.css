@@ -195,6 +195,10 @@ main .card h2 { font-size: .8rem; font-weight: 650; color: var(--mute); text-tra
 .with { display: flex; gap: 8px; align-items: center; }
 .with input { flex: 1; }
 .with .btn { flex: none; margin-top: 3px; }
+.day { margin: 3px 0 10px; }
+.day input { margin-top: 0; }
+.day .arrow { flex: none; margin-top: 0; width: 46px; min-height: 42px; padding: 0; font-size: 1.5rem; line-height: 1; border-radius: 8px; }
+.pig label[for=pigDate] { margin: 0; }
 .pigsave { display: flex; align-items: center; justify-content: flex-end; gap: 10px; }
 .unsaved { color: var(--amber); font-size: .85rem; font-weight: 600; }
 .unsaved[hidden] { display: none; }

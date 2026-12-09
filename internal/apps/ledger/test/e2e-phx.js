@@ -45,9 +45,28 @@ let pass = 0; const ok = n => { pass++; console.log('ok  ' + n); };
   // Pig Lovers: a new day, Stripe, Log it
   await page.click('[data-section=pig]');
   await page.waitForSelector('#pigForm');
-  assert.strictEqual(await page.inputValue('#pigForm [name=ppl]'), '15');
+  // the sheet is on an older day: the app goes to today with 0 people (typed in, not saved yet)
+  const sheetDay = s.tabs['PigL-Calcs'][0][2];
+  assert.notStrictEqual(sheetDay, TODAY);
+  assert.strictEqual(await page.inputValue('#pigForm [name=date]'), TODAY);
+  assert.strictEqual(await page.inputValue('#pigForm [name=ppl]'), '0');
+  assert.strictEqual(await page.isVisible('#pigForm .unsaved'), true);
   assert.match(await page.textContent('ul.stripe'), /Chiara Padovani/);
+  await page.screenshot({ path: path.join(shots, 'phx-3a-today.png') });
+  ok('Pig Lovers opens on today with 0 people when the sheet is on another day');
+  // the arrows: a day back and forth; the sheet's own day shows its inputs again
+  await page.click('[data-act=pig-day][data-n="-1"]');
+  const yday = (d => { d.setDate(d.getDate() - 1); return ymd(d); })(new Date());
+  assert.strictEqual(await page.inputValue('#pigForm [name=date]'), yday);
+  await page.click('[data-act=pig-day][data-n="1"]');
+  assert.strictEqual(await page.inputValue('#pigForm [name=date]'), TODAY);
+  await page.fill('#pigForm [name=date]', sheetDay);
+  assert.strictEqual(await page.inputValue('#pigForm [name=ppl]'), '15');
+  assert.strictEqual(await page.isVisible('#pigForm .unsaved'), false);
+  await page.click('[data-act=pig-day][data-n="1"]');
+  assert.strictEqual(await page.inputValue('#pigForm [name=ppl]'), '0', 'leaving the sheet\'s day starts at 0 people');
   await page.fill('#pigForm [name=date]', TODAY);
+  ok('Pig Lovers day arrows');
   await page.fill('#pigForm [name=ppl]', '4');
   assert.strictEqual(await page.isVisible('#pigForm .unsaved'), true);
   await page.click('#pigForm [data-act=pig-save]');
@@ -126,6 +145,14 @@ let pass = 0; const ok = n => { pass++; console.log('ok  ' + n); };
   await page.waitForFunction(() => /No of Ppl: 5/.test((document.querySelector('pre.wa') || {}).textContent || ''));
   assert.strictEqual(await page.locator('.banner:has-text("Waiting to be saved")').count(), 0);
   ok('no signal: PHX changes wait on the phone and reach the sheet once it is back');
+
+  // opening the app again the same day keeps the day's people
+  await page.reload();
+  await page.waitForSelector('#pigForm');
+  assert.strictEqual(await page.inputValue('#pigForm [name=date]'), TODAY);
+  assert.strictEqual(await page.inputValue('#pigForm [name=ppl]'), '5');
+  assert.strictEqual(await page.isVisible('#pigForm .unsaved'), false);
+  ok('Pig Lovers: opening the app again the same day keeps the number of people');
 
   // Spanish menus; entries stay as written
   await page.click('#acctBtn');
