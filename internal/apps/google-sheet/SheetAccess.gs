@@ -52,36 +52,46 @@ function saConfig_() {
 // to do with it. The other ops still run. A sudden failure ('error', 'setup') stops the batch; the ops not
 // answered stay on the phone and are sent again later.
 // Each op's id is remembered once it is made, so an op sent twice (the answer was lost) is made only once.
+// Before an op is made its id is also claimed, under the script lock: a copy of the batch that arrives while the
+// first is still running (the phone gave up waiting and sent it again) finds the claim, answers nothing for that op
+// and stops, so the phone keeps it and sends it later, when the first copy has made it. A claim left by a run that
+// died runs out after SA_CLAIM_MS.
 // The answer carries `results` ([{ id, ok, code, error, ... }]) and the fresh read, like a load.
 
 var SA_DONE_PROP = 'SA_DONE_OPS';
 var SA_DONE_KEEP = 400;
+var SA_CLAIM_PROP = 'SA_CLAIMED_OPS';
+var SA_CLAIM_MS = 15 * 60 * 1000;   // longer than any run of the script (6 minutes at most)
 
 function saBatch_(body, user, cfg) {
   var ops = Array.isArray(body.ops) ? body.ops.slice(0, 200) : [];
   var results = [], shifts = [], stop = false;
-  var done = saDoneOps_();
   ops.forEach(function (op) {
     if (stop) return;
     var id = String(op && op.id || '');
     if (!id || !op.action) { results.push({ id: id, ok: false, code: 'bad_request', error: 'No id or action' }); return; }
-    if (done[id]) { results.push({ id: id, ok: true, again: true }); return; }
     var fn = Object.prototype.hasOwnProperty.call(cfg.ops, op.action) ? cfg.ops[op.action] : null;
     if (typeof fn !== 'function') { results.push({ id: id, ok: false, code: 'bad_request', error: 'Unknown action' }); return; }
+    var claim;
+    try { claim = saClaimOp_(id); } catch (e) { stop = true; return; }   // the lock is busy: send it again later
+    if (claim === 'done') { results.push({ id: id, ok: true, again: true }); return; }
+    if (claim === 'busy') { stop = true; return; }                     // another copy of this batch is making it now
     saShiftOp_(op, shifts);
+    var out;
     try {
-      var out = fn(op, user) || {};
-      (out.shifts || []).forEach(function (s) { shifts.push(s); });
-      saRememberOp_(id);
-      done[id] = true;
-      results.push({ id: id, ok: true });
+      out = fn(op, user) || {};
     } catch (err) {
+      saUnclaimOp_(id);                                                // not made: it may be sent again
       var code = (err && err.code) || 'error';
       if (code === 'error' || code === 'setup') { stop = true; return; }   // not about this op: try it again later
       var r = { id: id, ok: false, code: code, error: String(err && err.message || err) };
       if (err && err.extra) for (var k in err.extra) r[k] = err.extra[k];
       results.push(r);
+      return;
     }
+    (out.shifts || []).forEach(function (s) { shifts.push(s); });
+    try { saRememberOp_(id); } catch (e) { /* made: its claim keeps copies from making it again for a while */ }
+    results.push({ id: id, ok: true });
   });
   SpreadsheetApp.flush();
   var out = { results: results };
@@ -103,20 +113,47 @@ function saShiftOp_(op, shifts) {
   if (Array.isArray(op.order)) op.order.forEach(function (o) { if (o && o.row !== undefined) o.row = move(o.row); });
 }
 
-/** { id: true } for the ops already made (the last few hundred). */
-function saDoneOps_() {
-  var list = [];
-  try { list = JSON.parse(PropertiesService.getScriptProperties().getProperty(SA_DONE_PROP) || '[]'); } catch (e) { list = []; }
-  var m = {}; list.forEach(function (id) { m[id] = true; });
-  return m;
+function saReadJson_(props, key, d) {
+  try { var v = JSON.parse(props.getProperty(key) || 'null'); return v === null ? d : v; } catch (e) { return d; }
 }
+/** { id: claimed at } for the ops being made now, without the claims that ran out. */
+function saClaims_(props) {
+  var c = saReadJson_(props, SA_CLAIM_PROP, {}), now = Date.now(), live = {};
+  Object.keys(c).forEach(function (id) { if (now - Number(c[id]) < SA_CLAIM_MS) live[id] = c[id]; });
+  return live;
+}
+/** Under the lock: 'done' (already made), 'busy' (another run is making it) or 'mine' (claimed: make it now). */
+function saClaimOp_(id) {
+  return saWithLock_(function () {
+    var props = PropertiesService.getScriptProperties();
+    if (saReadJson_(props, SA_DONE_PROP, []).indexOf(id) >= 0) return 'done';
+    var claims = saClaims_(props);
+    if (claims[id]) return 'busy';
+    claims[id] = Date.now();
+    props.setProperty(SA_CLAIM_PROP, JSON.stringify(claims));
+    return 'mine';
+  });
+}
+function saUnclaimOp_(id) {
+  try {
+    saWithLock_(function () {
+      var props = PropertiesService.getScriptProperties(), claims = saClaims_(props);
+      delete claims[id];
+      props.setProperty(SA_CLAIM_PROP, JSON.stringify(claims));
+    });
+  } catch (e) { /* the claim runs out by itself */ }
+}
+/** Marks an op made (the last few hundred are kept) and drops its claim. */
 function saRememberOp_(id) {
   saWithLock_(function () {
-    var props = PropertiesService.getScriptProperties(), list;
-    try { list = JSON.parse(props.getProperty(SA_DONE_PROP) || '[]'); } catch (e) { list = []; }
+    var props = PropertiesService.getScriptProperties();
+    var list = saReadJson_(props, SA_DONE_PROP, []);
     list.push(id);
     if (list.length > SA_DONE_KEEP) list = list.slice(list.length - SA_DONE_KEEP);
     props.setProperty(SA_DONE_PROP, JSON.stringify(list));
+    var claims = saClaims_(props);
+    delete claims[id];
+    props.setProperty(SA_CLAIM_PROP, JSON.stringify(claims));
   });
 }
 

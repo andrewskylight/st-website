@@ -54,7 +54,9 @@ For the service worker, give the app a two-line `sw.js` (see `internal/apps/ledg
 Load it after `google-sheet.js`. Every change goes into a queue on the phone (`OfflineSync.create`, see the comment at
 the top of the file) and is sent as one `batch` write when there is signal. The app shows the sheet's data with the
 queued changes applied on top, so the list looks right offline. Each change has an id; the script remembers the last
-400 ids it made, so a change sent twice (the answer got lost) is made once. A change the sheet refuses (the row was
+400 ids it made, so a change sent twice (the answer got lost) is made once. It also claims each id, under the script lock, before
+making it: a second copy that arrives while the first is still running (the phone gave up waiting and sent it again)
+leaves that change for later instead of making it a second time. A change the sheet refuses (the row was
 changed or deleted in the sheet meanwhile) is not dropped: it goes to a review list, and `OfflineSync.reviewDialog`
 lets the user apply it anyway or discard it. SuperValue sends its own `sync` write instead of a batch.
 

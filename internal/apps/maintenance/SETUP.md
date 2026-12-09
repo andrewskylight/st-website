@@ -161,6 +161,7 @@ node test/deploy-test.js   # deploy.js against a fake Apps Script API
 node test/complete-test.js # the script's "complete" action against the fake sheet
 node test/language-test.js # items with only English or only Spanish, against the fake sheet
 node test/delete-logedit-test.js # deleting Current items and editing Log entries, in batches like the app
+node test/retry-test.js    # a batch sent again while the first copy is still running: each change made once
 ```
 `test/sheet.json` is a copy of the sheet's layout. `test/fakegas.js` runs `SheetAccess.gs` + `MaintenanceApp.gs` unchanged in Node,
 with Google sign-in stubbed.
