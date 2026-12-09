@@ -14,7 +14,7 @@
 (function () {
   'use strict';
 
-  var VERSION = '1.5.0';
+  var VERSION = '1.5.1';
   var CFG = window.APP_CONFIG || {};
   var FIRST_ROW = 3;   // a new entry goes to this sheet row (row 2 is the sheet's blank entry row)
   var BOOK_DEFS = (CFG.books || [{ id: 'andrew', name: 'Andrew', scriptUrl: CFG.scriptUrl }]).map(function (d) {
@@ -154,6 +154,7 @@
   function pad(n) { return (n < 10 ? '0' : '') + n; }
   function today() { var d = new Date(); return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); }
   var D = window.LedgerDates;   // dates.js: dd-Mon-yy, the sheet's dd-mmm-yy
+  function addDays(s, n) { var d = D.parseYmd(s) || new Date(); d.setDate(d.getDate() + n); return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); }
   function fmtDay(s) { return D.day(s, U.lang) || s || t('noDate'); }       // Tue 09-Dec-26
   function fmtTime(ts) { return D.time(ts, U.lang); }                       // 09-Dec-26 3:45 PM
   /** A native date picker (value yyyy-mm-dd) that shows its date as dd-Mon-yy: the field's own text is hidden
@@ -613,9 +614,9 @@
     var qs = queued(B, 'pigStripe'), ql = queued(B, 'pigLog');
     var h = pigPending(B) ? '<div class="banner"><span>' + esc(t('phxWaiting')) + '</span></div>' : '';
     h += '<form class="card pig" id="pigForm" novalidate><h2>' + esc(t('pigDay')) + '</h2>' +
-      '<label for="pigDate">' + esc(t('date')) + '</label><div class="with day">' +
+      '<label for="pigDate">' + esc(t('date')) + '</label><div class="with pigday">' +
       (ed ? '<button type="button" class="btn arrow" data-act="pig-day" data-n="-1" aria-label="' + esc(t('pigPrevDay')) + '">‹</button>' : '') +
-      '<input id="pigDate" name="date" type="date" value="' + esc(d.date) + '"' + ro + '>' +
+      dateField('date', d.date, ro).replace('<input ', '<input id="pigDate" ') +
       (ed ? '<button type="button" class="btn arrow" data-act="pig-day" data-n="1" aria-label="' + esc(t('pigNextDay')) + '">›</button>' : '') + '</div>' +
       '<label>' + esc(t('pigPpl')) + '<input name="ppl" type="text" inputmode="numeric" autocomplete="off" value="' + esc(d.ppl) + '"' + ro + '></label>' +
       '<label>' + esc(t('pigCard')) + '<span class="with"><input name="cardGross" type="text" inputmode="decimal" autocomplete="off" value="' + esc(d.cardGross) + '"' + ro + '>' +

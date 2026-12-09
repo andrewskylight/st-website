@@ -67,6 +67,7 @@ let pass = 0; const ok = n => { pass++; console.log('ok  ' + n); };
   await page.click('[data-act=pig-day][data-n="1"]');
   assert.strictEqual(await page.inputValue('#pigForm [name=ppl]'), '0', 'leaving the sheet\'s day starts at 0 people');
   await page.fill('#pigForm [name=date]', TODAY);
+  assert.strictEqual(await page.textContent('#pigForm .dshow'), D.date(TODAY));   // shown dd-Mon-yy
   ok('Pig Lovers day arrows');
   await page.fill('#pigForm [name=ppl]', '4');
   assert.strictEqual(await page.isVisible('#pigForm .unsaved'), true);
