@@ -68,7 +68,8 @@ Before leaving for the store, open the app once so it has the latest list.
 ## Tests
 
 `node test/server.js` runs the app on :8080 and a fake Apps Script on :8090 (the real `SheetAccess.gs` and
-`SuperValueApp.gs` on `test/entrada.csv`, an export of the Entrada tab that is kept out of git). Then run any `test/e2e*.js` (Playwright; set `CHROME=<path>` to use
+`SuperValueApp.gs` on `test/sheet.csv`, a fixed copy of the Entrada tab that the tests' counts depend on: don't
+re-export it, or every test that counts items breaks; add a row there only together with the tests it changes). Then run any `test/e2e*.js` (Playwright; set `CHROME=<path>` to use
 an installed Chrome). Google sign-in is faked by `test/phone.js`. Restart the server between test files.
 
 To run them all: `node test/run-all.js` in this folder. It starts a fresh `test/server.js` for each

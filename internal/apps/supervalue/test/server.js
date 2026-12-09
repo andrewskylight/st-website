@@ -7,7 +7,7 @@ const shared = path.join(root, '..', 'google-sheet');
 const CLIENT_ID = 'test-client.apps.googleusercontent.com';
 // The sheet's Share list. Phones sign in as the owner unless a test says otherwise.
 const share = { owner: 'andrew@sailtomorrow.com', editors: ['andrewtsurkan@gmail.com'], viewers: ['viewer@example.com'] };
-const gas = load(path.join(__dirname, 'entrada.csv'),
+const gas = load(path.join(__dirname, 'sheet.csv'),
   [path.join(shared, 'SheetAccess.gs'), path.join(root, 'gas', 'SuperValueApp.gs')], { clientId: CLIENT_ID, share });
 gas.props.APP_KEY = 'old-1.x-key';
 gas.ctx.svaSetup();
