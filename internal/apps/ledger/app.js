@@ -14,7 +14,7 @@
 (function () {
   'use strict';
 
-  var VERSION = '1.6.0';
+  var VERSION = '1.6.1';
   var CFG = window.APP_CONFIG || {};
   var FIRST_ROW = 3;   // a new entry goes to this sheet row (row 2 is the sheet's blank entry row)
   var BOOK_DEFS = (CFG.books || [{ id: 'andrew', name: 'Andrew', scriptUrl: CFG.scriptUrl }]).map(function (d) {
