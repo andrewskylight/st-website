@@ -34,7 +34,9 @@ SEPARATE_APPS = {
                     "icons", "gas", "test"},
     "supervalue": {"index.html", "app.js", "config.js", "styles.css", "sw.js",
                    "manifest.webmanifest", "icon-192.png", "icon-512.png",
-                   "apple-touch-icon.png", "SETUP.md", ".gitignore", "gas", "test"},
+                   "apple-touch-icon.png", "icon-maskable-192.png", "icon-maskable-512.png",
+                   "favicon.ico", "favicon-32.png", "design",
+                   "SETUP.md", ".gitignore", "gas", "test"},
     "ledger": {"index.html", "app.js", "dates.js", "config.js", "styles.css", "sw.js",
                "manifest.webmanifest", "icons", "SETUP.md", ".gitignore", "gas", "test"},
 }
