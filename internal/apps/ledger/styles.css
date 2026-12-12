@@ -241,3 +241,9 @@ table.tips th:first-child, table.tips td:first-child { text-align: left; }
   font-size: 16px; font-weight: 400; color: var(--ink); font-variant-numeric: tabular-nums; white-space: nowrap;
 }
 .dfield input[type=date][readonly] + .dshow { color: var(--ink); }
+/* WhatsApp share (after adding an entry, and in the edit form) */
+.sharerow { border-top: 1px solid var(--line); margin: 14px 0; padding-top: 10px; }
+.sharerow > span { display: block; font-size: .85rem; color: var(--mute); margin-bottom: 6px; }
+.share { margin-bottom: 0; }
+.sharef .share { margin-bottom: 4px; }
+.wa-btn { background: #25d366; border-color: #25d366; color: #fff; font-weight: 600; }

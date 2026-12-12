@@ -14,7 +14,7 @@
 (function () {
   'use strict';
 
-  var VERSION = '1.5.1';
+  var VERSION = '1.6.0';
   var CFG = window.APP_CONFIG || {};
   var FIRST_ROW = 3;   // a new entry goes to this sheet row (row 2 is the sheet's blank entry row)
   var BOOK_DEFS = (CFG.books || [{ id: 'andrew', name: 'Andrew', scriptUrl: CFG.scriptUrl }]).map(function (d) {
@@ -77,7 +77,7 @@
       pigStripeList: 'Stripe payments', pigNoStripe: 'No Stripe payments in the sheet for this day.', pigPers: 'pers.', pigLog: 'Log it',
       pigLogged: 'Logged in PigL-Log and PHX-Cash.', pigNotLogged: 'Not logged yet.', pigConfirmLog: 'Log the day {d}?\nWrites PigL-Log, the WhatsApp messages and the Pig Lovers entry in PHX-Cash.',
       pigConfirmNew: 'Start a new day on {d}?\nThe Stripe list and messages of {old} are cleared (they stay in PigL-Log if the day was logged).',
-      pigMsgs: 'WhatsApp messages', copy: 'Copy', copied: 'Copied', whatsapp: 'WhatsApp', whatsappBiz: 'WhatsApp Business', pigSaved: 'Saved in the sheet', pigStripeDone: '{n} Stripe payment(s) for the day',
+      pigMsgs: 'WhatsApp messages', copy: 'Copy', copied: 'Copied', whatsapp: 'WhatsApp', whatsappBiz: 'WhatsApp Business', share: 'Share', shareAdded: 'Added. Share it?', pendingCap: 'Pending', pigSaved: 'Saved in the sheet', pigStripeDone: '{n} Stripe payment(s) for the day',
       pigLoggedToast: 'Logged', pigUnsaved: 'Not saved yet', pigNeedPpl: 'Write the number of people.', pigPrevDay: 'Previous day', pigNextDay: 'Next day',
       cashTotal: 'Total', cashRow: 'Count {n}', cashClear: 'Clear all', cashConfirmClear: 'Clear every count?', cashSaved: 'Count saved',
       tips: 'Check crew tips', tipsTitle: 'Crew tips (Stripe, last 3 days)', tipsStripe: 'Stripe', tipsSheet: 'PHX-Cash', tipsAdded: 'Added',
@@ -121,7 +121,7 @@
       pigStripeList: 'Pagos de Stripe', pigNoStripe: 'No hay pagos de Stripe en la hoja para este día.', pigPers: 'pers.', pigLog: 'Registrar',
       pigLogged: 'Registrado en PigL-Log y PHX-Cash.', pigNotLogged: 'Aún no registrado.', pigConfirmLog: '¿Registrar el día {d}?\nEscribe PigL-Log, los mensajes de WhatsApp y la entrada Pig Lovers en PHX-Cash.',
       pigConfirmNew: '¿Empezar un día nuevo el {d}?\nSe borran la lista de Stripe y los mensajes del {old} (quedan en PigL-Log si el día se registró).',
-      pigMsgs: 'Mensajes de WhatsApp', copy: 'Copiar', copied: 'Copiado', whatsapp: 'WhatsApp', whatsappBiz: 'WhatsApp Business', pigSaved: 'Guardado en la hoja', pigStripeDone: '{n} pago(s) de Stripe del día',
+      pigMsgs: 'Mensajes de WhatsApp', copy: 'Copiar', copied: 'Copiado', whatsapp: 'WhatsApp', whatsappBiz: 'WhatsApp Business', share: 'Compartir', shareAdded: 'Añadido. ¿Compartirlo?', pendingCap: 'Pendiente', pigSaved: 'Guardado en la hoja', pigStripeDone: '{n} pago(s) de Stripe del día',
       pigLoggedToast: 'Registrado', pigUnsaved: 'Sin guardar', pigNeedPpl: 'Escribe el número de personas.', pigPrevDay: 'Día anterior', pigNextDay: 'Día siguiente',
       cashTotal: 'Total', cashRow: 'Conteo {n}', cashClear: 'Borrar todo', cashConfirmClear: '¿Borrar todos los conteos?', cashSaved: 'Conteo guardado',
       tips: 'Revisar propinas', tipsTitle: 'Propinas (Stripe, últimos 3 días)', tipsStripe: 'Stripe', tipsSheet: 'PHX-Cash', tipsAdded: 'Añadido',
@@ -654,6 +654,32 @@
     return 'intent://send/?text=' + encodeURIComponent(m) + '#Intent;scheme=whatsapp;package=' +
       (business ? 'com.whatsapp.w4b' : 'com.whatsapp') + ';S.browser_fallback_url=' + encodeURIComponent(web) + ';end';
   }
+  /** The WhatsApp text for a ledger entry: book and day, direction and amount, account, notes, pending, balance. */
+  function entryMsg(e) {
+    var out = num(e.out) > 0;
+    return [
+      (B ? B.def.name + ' · ' : '') + fmtDay(e.date),
+      t(out ? 'outW' : 'inW') + ': ' + money(out ? e.out : e['in']) + ' · ' + (e.account || '—'),
+      e.notes ? t('notes') + ': ' + e.notes : '',
+      e.done ? '' : t('pendingCap'),
+      e.shown != null && !e.draft ? t('balance') + ': ' + money(e.shown) : ''
+    ].filter(Boolean).join('\n');
+  }
+  /** WhatsApp, WhatsApp Business and Copy buttons for message m (the clicks read it from SHARE). */
+  var SHARE = '';
+  function shareButtons(m) {
+    SHARE = m;
+    return '<div class="three share"><a class="btn small wa-btn"' + WA_TARGET + ' href="' + esc(waLink(m, false)) + '">' + esc(t('whatsapp')) + '</a>' +
+      '<a class="btn small wa-btn"' + WA_TARGET + ' href="' + esc(waLink(m, true)) + '" data-act="wa-biz" data-share="1">' + esc(t('whatsappBiz')) + '</a>' +
+      '<button type="button" class="btn small" data-act="copy" data-share="1">' + esc(t('copy')) + '</button></div>';
+  }
+  /** After adding an entry: the entry's message with the share buttons. */
+  function shareAdded(e) {
+    var info = $('#info'), m = entryMsg(e);
+    info.innerHTML = '<form method="dialog" class="sheet sharef"><h2>' + esc(t('shareAdded')) + '</h2><pre class="wa">' + esc(m) + '</pre>' +
+      shareButtons(m) + '<div class="actions"><button type="button" class="btn primary" data-act="info-close">' + esc(t('close')) + '</button></div></form>';
+    if (!info.open) info.showModal();
+  }
   function pigRead(f) {
     var n = function (v) { v = String(v).replace(/[$,\s]/g, ''); return v === '' || isNaN(Number(v)) ? v : Number(v); };
     return { date: f.date.value, ppl: n(f.ppl.value), cardGross: n(f.cardGross.value) };
@@ -826,6 +852,7 @@
       '<p class="err" hidden></p>' +
       '<div class="two"><button type="button" class="btn" data-act="edit-cancel">' + esc(t('cancel')) + '</button>' +
       '<button type="submit" class="btn primary">' + esc(e && !e.draft ? t('save') : t('add')) + '</button></div>' +
+      (e && !e.draft ? '<div class="sharerow"><span>' + esc(t('share')) + '</span>' + shareButtons(entryMsg(e)) + '</div>' : '') +
       (e ? '<p class="del"><button type="button" class="btn danger" data-act="delete">' + esc(e.draft ? t('clearRow2') : t('deleteEntry')) + '</button></p>' : '') +
       '<datalist id="dl-acc">' + accounts().map(function (a) { return '<option value="' + esc(a.name) + '">'; }).join('') + '</datalist></form>';
     if (e && e.draft) E.draftOnly = true;   // row 2 can only be cleared from here (or finished in the sheet)
@@ -862,6 +889,8 @@
     B.box.add({ action: 'add', entry: entry });
     dlg.close(); savedToast(t('added'));
     U.tab = U.tab === 'accounts' ? 'all' : U.tab; window.scrollTo(0, 0); render();
+    var mine = entries().filter(function (x) { return x._add; })[0];   // the newest add is the first one (with its balance)
+    shareAdded(mine && mine.account === entry.account ? mine : entry);
   });
 
   function deleteEntry() {
@@ -967,11 +996,11 @@
     else if (what === 'wa-biz') {
       if (ANDROID || !navigator.share) return;   // Android: the link opens WhatsApp Business itself
       ev.preventDefault();
-      var wm = ((B.S.data.pig || {}).messages || []).filter(Boolean)[Number(a.dataset.i)] || '';
+      var wm = a.dataset.share ? SHARE : ((B.S.data.pig || {}).messages || []).filter(Boolean)[Number(a.dataset.i)] || '';
       navigator.share({ text: wm }).catch(function () { });
     }
     else if (what === 'copy') {
-      var m = ((B.S.data.pig || {}).messages || []).filter(Boolean)[Number(a.dataset.i)] || '';
+      var m = a.dataset.share ? SHARE : ((B.S.data.pig || {}).messages || []).filter(Boolean)[Number(a.dataset.i)] || '';
       (navigator.clipboard ? navigator.clipboard.writeText(m) : Promise.reject()).then(function () { toast(t('copied')); }, function () { });
     }
     else if (what === 'cash-save') { if (B.cashDraft) cashSave(B.cashDraft); }

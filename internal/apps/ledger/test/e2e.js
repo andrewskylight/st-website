@@ -43,6 +43,16 @@ let pass = 0; const ok = n => { pass++; console.log('ok  ' + n); };
   await page.screenshot({ path: path.join(shots, '2-add.png') });
   await page.click('#edit [type=submit]');
   assert.strictEqual(await page.textContent('.bal .big'), '$3,493.50');
+  // right after adding: share it on WhatsApp or WhatsApp Business
+  await page.waitForSelector('#info[open] .sharef');
+  const msg = await page.textContent('#info pre.wa');
+  assert.strictEqual(msg, 'Andrew · Mon 07-Dec-26\nOut: $75.50 · PHX-Cash\nNotes: Diesel\nBalance: $3,493.50');
+  const links = await page.$$eval('#info .share a', l => l.map(x => x.getAttribute('href')));
+  assert.strictEqual(links.length, 2);
+  assert.ok(links.every(h => h === 'https://wa.me/?text=' + encodeURIComponent(msg)), 'wa.me with the message (not Android)');
+  await page.screenshot({ path: path.join(shots, '2b-share.png') });
+  await page.click('#info [data-act=info-close]');
+  ok('after adding, offers WhatsApp and WhatsApp Business with the entry');
   await settled();
   let s = await ctl();
   assert.deepStrictEqual(s.view[2].slice(1, 7), ['PHX-Cash', 'Diesel', 75.5, '', 3493.5, true]);
@@ -50,6 +60,14 @@ let pass = 0; const ok = n => { pass++; console.log('ok  ' + n); };
   assert.strictEqual(s.formulas[2], '=if(G3=TRUE,F4+E3-D3,F4)');
   assert.strictEqual(await page.textContent('.bal .big'), '$3,493.50');
   ok('adds an entry at the top of the sheet, balance follows');
+
+  // an existing entry can be shared from its form
+  await page.click('.entry:has-text("Diesel") .body');
+  assert.match(await page.textContent('#edit .sharerow'), /WhatsApp\s*WhatsApp Business\s*Copy/);
+  assert.strictEqual(decodeURIComponent((await page.getAttribute('#edit .share a', 'href')).split('text=')[1]), msg);
+  await page.screenshot({ path: path.join(shots, '2c-share-edit.png') });
+  await page.click('[data-act=edit-cancel]');
+  ok('an existing entry has the share buttons in its form');
 
   // tick Done on the pending one
   await page.click('.entry.pending .done');
@@ -120,6 +138,7 @@ let pass = 0; const ok = n => { pass++; console.log('ok  ' + n); };
   await page.fill('[name=amount]', '20');
   await page.fill('[name=account]', 'Ice');
   await page.click('#edit [type=submit]');
+  await page.click('#info [data-act=info-close]');
   assert.strictEqual(await page.textContent('.bal .big'), '$3,514');
   await page.click('.entry:has-text("Crew A") .done >> nth=0');
   await page.waitForSelector('.pill.warn');
