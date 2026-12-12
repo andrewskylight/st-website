@@ -7,7 +7,7 @@
 (function () {
   'use strict';
 
-  var VERSION = '1.12.0';
+  var VERSION = '1.12.1';
   var CFG = window.MA_CONFIG || {};
 
   // ---------- text ----------
